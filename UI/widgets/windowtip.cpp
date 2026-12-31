@@ -1,3 +1,4 @@
+#include "UI/islands.h"
 #include "windowtip.h"
 #include <QLabel>
 #include <QPushButton>
@@ -208,5 +209,8 @@ void TipWindowWidget::reset(const TipParams &param)
 void TipWindowWidget::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
-    painter.fillRect(rect(), tipParams.bgColor);
+    if (Islands::active()) {
+        Islands::glass(painter,rect(),Islands::Plate::Popup);
+        painter.fillRect(QRect(3,10,3,qMax(0,height()-20)),tipParams.bgColor);
+    } else painter.fillRect(rect(), tipParams.bgColor);
 }

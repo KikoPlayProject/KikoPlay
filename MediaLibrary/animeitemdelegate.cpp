@@ -1,3 +1,4 @@
+#include "UI/islands.h"
 #include "animeitemdelegate.h"
 #include <QVBoxLayout>
 #include <QLabel>
@@ -39,6 +40,22 @@ AnimeItemDelegate::AnimeItemDelegate(QObject *parent):QStyledItemDelegate(parent
     borderPen.setColor(QColor(28, 160, 228));
 }
 
+void AnimeItemDelegate::drawPlaceholder(QPainter &p, const QRectF &box)
+{
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    QLinearGradient wash(box.topLeft(), box.bottomRight());
+    wash.setColorAt(0, QColor(49,78,112));
+    wash.setColorAt(1, QColor(42,38,76));
+    p.setPen(Qt::NoPen);
+    p.setBrush(wash);
+    p.drawRoundedRect(box, 8, 8);
+    const qreal side = qMin(56., qMin(box.width(), box.height()) * .285);
+    QRectF mark(0, 0, side, side);
+    mark.moveCenter(box.center());
+    Islands::glyph(p, mark, Islands::Glyph::Shelf, QColor(189,214,244));
+    p.restore();
+}
 void AnimeItemDelegate::setBorderColor(const QColor &color)
 {
     borderPen.setColor(color);
@@ -57,8 +74,17 @@ void AnimeItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
 
     QRect coverRect(option.rect.x(), option.rect.y(), AnimeItemDelegate::CoverWidth, AnimeItemDelegate::CoverHeight);
     coverRect.adjust(6, 6, -6, -6);
-    QPixmap coverPixmap(anime->cover(blockCoverFetch));
-    painter->drawPixmap(coverRect, coverPixmap.isNull() ? nullCoverPixmap : coverPixmap);
+    const bool island=Islands::active();
+    const bool selected=viewOption.state.testFlag(QStyle::State_Selected);
+    const QPixmap coverPixmap(anime->cover(blockCoverFetch));
+    if (island) {
+        painter->setClipRect(option.rect,Qt::IntersectClip);
+        Islands::glass(*painter,QRectF(option.rect).adjusted(2,2,-2,-2),selected?Islands::Plate::Selected:Islands::Plate::Card,0,viewOption.state.testFlag(QStyle::State_HasFocus));
+        if (coverPixmap.isNull()) {
+            // A scroll-time cache miss can be transient. Never start a second fetch here.
+            drawPlaceholder(*painter, coverRect);
+        } else painter->drawPixmap(coverRect,coverPixmap);
+    } else painter->drawPixmap(coverRect,coverPixmap.isNull()?nullCoverPixmap:coverPixmap);
     if (anime->refreshing())
     {
         painter->save();
@@ -72,17 +98,23 @@ void AnimeItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
         if (viewOption.state.testFlag(QStyle::State_MouseOver))
         {
             painter->save();
-            painter->setPen(borderPen);
+            painter->setPen(island?QPen(Islands::accent(),2):borderPen);
             painter->setBrush(Qt::NoBrush);
             painter->drawRoundedRect(coverRect, 8, 8);
             painter->restore();
         }
     }
 
+    if (island && selected) {
+        const QRectF tick(coverRect.right()-28,coverRect.top()+6,23,23);
+        painter->setBrush(QColor(15,31,54,246));painter->setPen(QPen(Islands::accent(),1));
+        painter->drawEllipse(tick);
+        Islands::glyph(*painter,tick.adjusted(3,3,-3,-3),Islands::Glyph::Check,Islands::accent());
+    }
     QRect titleRect(option.rect.x(), option.rect.y() + AnimeItemDelegate::CoverHeight, AnimeItemDelegate::CoverWidth, AnimeItemDelegate::TitleHeight);
     titleRect.adjust(6, 0, -6, 0);
     painter->setFont(titleFont);
-    painter->setPen(titleColor);
+    painter->setPen(Islands::active()?QColor(237,246,255):titleColor);
     QString drawText = index.data(Qt::DisplayRole).toString();
     if (painter->fontMetrics().horizontalAdvance(drawText) > titleRect.width())
     {

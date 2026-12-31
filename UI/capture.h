@@ -11,13 +11,17 @@ public:
     Capture(QImage &captureImage, QWidget *parent = nullptr, const PlayListItem *item=nullptr);
 
 private:
-    QWidget *buttonContainer;
+    QWidget *buttonContainer{nullptr};
+    void fitPreview();
+    void layoutPreview();
     QLabel *imgLabel;
     double aspectRatio;
     int hExtend;
     // QWidget interface
 protected:
-    virtual void resizeEvent(QResizeEvent *event);
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 };
 
 #endif // CAPTURE_H

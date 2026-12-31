@@ -1,4 +1,7 @@
 #include "downloadpage.h"
+#include "UI/islands.h"
+#include <QSignalBlocker>
+#include <QEvent>
 #include <QPlainTextEdit>
 #include <QTextEdit>
 #include <QLabel>
@@ -29,15 +32,22 @@ namespace
     class OptionHighLighter : public QSyntaxHighlighter
     {
     public:
-        OptionHighLighter(QTextDocument *parent):QSyntaxHighlighter(parent)
+        explicit OptionHighLighter(QTextEdit *editor):QSyntaxHighlighter(editor->document())
         {
-            optionNameFormat.setForeground(QColor(41,133,199));
-            optionContentFormat.setForeground(QColor(245,135,31));
-            commentFormat.setForeground(QColor(142,142,142));
+            editor->installEventFilter(this);
+            applyColors();
             optionRe.setPattern("\\s*([^#=]+)=?(.*)\n?");
             commentRe.setPattern("\\s*#.*\n?");
         }
-        // QSyntaxHighlighter interface
+        bool eventFilter(QObject *editor, QEvent *event) override
+        {
+            if (event->type() == QEvent::StyleChange && island != Islands::active()) {
+                const QSignalBlocker guard(editor);
+                applyColors();
+                rehighlight();
+            }
+            return false;
+        }
     protected:
         virtual void highlightBlock(const QString &text)
         {
@@ -62,11 +72,21 @@ namespace
                 }
                 if (opContentPos>-1)
                 {
-                    setFormat(opContentPos + 1, opList.at(2).length() - 1, optionContentFormat);
+                    const int offset = island ? 0 : 1;
+                    if (match.capturedLength(2) > offset)
+                        setFormat(opContentPos + offset, match.capturedLength(2) - offset, optionContentFormat);
                 }
             }
         }
     private:
+        bool island = false;
+        void applyColors()
+        {
+            island = Islands::active();
+            optionNameFormat.setForeground(island ? QColor(155,218,255) : QColor(41,133,199));
+            optionContentFormat.setForeground(island ? QColor(255,200,144) : QColor(245,135,31));
+            commentFormat.setForeground(island ? QColor(178,196,222) : QColor(142,142,142));
+        }
         QTextCharFormat optionNameFormat;
         QTextCharFormat optionContentFormat;
         QTextCharFormat commentFormat;
@@ -192,6 +212,7 @@ DownloadPage::DownloadPage(QWidget *parent) : SettingPage(parent)
 TrackerEditDialog::TrackerEditDialog(QWidget *parent) : CFramelessDialog(tr("Extra Tracker"), parent, true)
 {
     btTrackers = new KPlainTextEdit(this);
+    btTrackers->setAccessibleName(windowTitle());
     btTrackers->appendPlainText(GlobalObjects::appSetting->value(SETTING_KEY_TRACKERS, QStringList()).toStringList().join('\n'));
     QObject::connect(btTrackers, &QPlainTextEdit::textChanged, this, [this](){
         manualTrackerListChanged = true;
@@ -218,7 +239,8 @@ Aria2OptionEditDialog::Aria2OptionEditDialog(QWidget *parent) : CFramelessDialog
     QFont argEditFont(QStringLiteral("Consolas"));
     argEditFont.setPointSizeF(GlobalObjects::fontSize(12));
     argEdit->setFont(argEditFont);
-    new OptionHighLighter(argEdit->document());
+    argEdit->setAccessibleName(windowTitle());
+    new OptionHighLighter(argEdit);
     argEdit->setPlainText(GlobalObjects::appSetting->value(SETTING_KEY_ARIA2_ARGS, "").toString());
     QObject::connect(argEdit, &QTextEdit::textChanged, this, [this](){
         argChanged = true;

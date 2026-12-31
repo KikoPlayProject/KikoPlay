@@ -30,6 +30,7 @@ protected:
 private:
     void findText(QTextDocument::FindFlags flags);
 
+    friend class KPlainTextEdit;
     void highlightAllMatches();
 
     QPlainTextEdit *editor;
@@ -48,11 +49,13 @@ public:
 
 private slots:
     void toggleSearch();
+    void layoutSearch();
 
     void hideSearch();
 
 protected:
     void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void keyPressEvent(QKeyEvent *event) override;
 

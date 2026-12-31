@@ -23,6 +23,7 @@ class ElidedLabel;
 class RecentlyPlayedItem;
 class WebDAVSubtitleLoader;
 
+class QSpacerItem;
 class RecentItem : public QWidget
 {
     friend class PlayerContent;
@@ -35,6 +36,9 @@ private:
     QPushButton *deleteItem;
     QString path;
     static const QPixmap &nullCover();
+    void fitCover();
+    void resizeEvent(QResizeEvent *) override;
+    void changeEvent(QEvent *) override;
 protected:
     virtual void mouseReleaseEvent(QMouseEvent *event);
     virtual void enterEvent(QEnterEvent *event);
@@ -46,12 +50,16 @@ class PlayerContent : public QWidget
     Q_OBJECT
 public:
     explicit PlayerContent(QWidget *parent = nullptr);
+    void fitHome(const QSize &area);
+    void changeEvent(QEvent *) override;
     void refreshItems();
     bool eventFilter(QObject *watched, QEvent *event);
 private:
     QVector<RecentItem *> items;
     QLabel *logo{nullptr}, *recentTip{nullptr};
     QWidget *recentItemsContainer{nullptr};
+    QSpacerItem *logoGap=nullptr, *actionGap=nullptr, *historyGap=nullptr;
+    QPushButton *openFileBtn=nullptr, *openUrlBtn=nullptr;
 
     void openFile();
     void openUrl();

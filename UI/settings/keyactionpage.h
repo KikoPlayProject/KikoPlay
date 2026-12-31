@@ -4,6 +4,7 @@
 #include "UI/framelessdialog.h"
 #include "settingpage.h"
 
+class QLabel;
 struct KeyActionItem;
 struct KeyAction;
 
@@ -28,6 +29,8 @@ public:
     KeyAction *action;
 private:
     const KeyActionItem *refItem;
+    QLabel *warning;
+    QTimer hideWarning;
     QVector<QWidget *> actionParamWidgets;
     void resetActionWidgets(int type);
 

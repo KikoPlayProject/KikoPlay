@@ -66,6 +66,7 @@ SnippetCapture::SnippetCapture(QWidget *parent) : CFramelessDialog("",parent)
 
     double curTime = GlobalObjects::mpvplayer->getTime();
     setTitle(tr("Snippet Capture - %1").arg(duration2Str(curTime)));
+    durationSpin->setAccessibleName(durationTip->text());
     durationSpin->setRange(1, 20);
     retainAudioCheck->setChecked(true);
     const PlayListItem *item=GlobalObjects::playlist->getCurrentItem();

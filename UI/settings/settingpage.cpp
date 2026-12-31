@@ -1,4 +1,5 @@
 #include "settingpage.h"
+#include "../islands.h"
 #include <QLabel>
 #include <QVBoxLayout>
 #include "globalobjects.h"
@@ -7,7 +8,7 @@ SettingItemArea::SettingItemArea(const QString &title, QWidget *parent) : QWidge
 {
     QLabel *titleLabel = new QLabel(title, this);
     titleLabel->setObjectName(QStringLiteral("SettingItemAreaTitle"));
-    container = new QWidget(this);
+    container = new Islands::Panel(Islands::Plate::Card, this);
     container->setObjectName(QStringLiteral("SettingItemAreaContainer"));
     container->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
 
@@ -47,6 +48,8 @@ void SettingItemArea::addItem(const QString &name, const QVector<QWidget *> &ite
     hLayout->setSpacing(8);
     for (auto item : items)
     {
+        if (items.size() == 1 && item->accessibleName().isEmpty() && item->focusPolicy() != Qt::NoFocus)
+            item->setAccessibleName(name);
         hLayout->addWidget(item);
     }
     static_cast<QVBoxLayout *>(container->layout())->addLayout(hLayout);

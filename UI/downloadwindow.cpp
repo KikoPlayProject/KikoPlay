@@ -1,4 +1,5 @@
 #include "downloadwindow.h"
+#include "islands.h"
 #include <QVBoxLayout>
 #include <QStackedLayout>
 #include <QGridLayout>
@@ -273,7 +274,7 @@ void DownloadWindow::beforeClose()
 
 QWidget *DownloadWindow::initLeftPanel(QWidget *parent)
 {
-    QWidget *leftPanel = new QWidget(parent);
+    QWidget *leftPanel = new Islands::Panel(Islands::Plate::Card,parent);
 
     FontIconButton *unfinishedTasks{nullptr}, *finishedTasks{nullptr}, *autoRules{nullptr}, *bgmList{nullptr}, *resSearch{nullptr};
     FontIconButton **btnPtrs[] = {
@@ -497,7 +498,7 @@ QWidget *DownloadWindow::initDownloadPage()
         proxyModel->setFilterRegularExpression(keyword);
     });
 
-    QWidget *detailInfoContent = new QWidget(downloadContainer);
+    QWidget *detailInfoContent = new Islands::Panel(Islands::Plate::Card,downloadContainer);
     detailInfoContent->setContentsMargins(0, 0, 0, 0);
     QStackedLayout *detailInfoSLayout = new QStackedLayout(detailInfoContent);
     detailInfoSLayout->addWidget(setupGeneralInfoPage(detailInfoContent));
@@ -538,7 +539,7 @@ QWidget *DownloadWindow::initDownloadPage()
     QVector<QToolButton *> pageBtns;
     for (int i = 0; i < pageButtonTexts.size(); ++i)
     {
-        QToolButton *btn = new QToolButton(downloadContainer);
+        QToolButton *btn = new Islands::TabButton(downloadContainer);
         btn->setText(pageButtonTexts[i]);
         btn->setCheckable(true);
         btn->setToolButtonStyle(Qt::ToolButtonTextOnly);

@@ -1,4 +1,5 @@
 #include "backgroundwidget.h"
+#include "UI/islands.h"
 #include <QPainter>
 #include <QGraphicsBlurEffect>
 #include <QPropertyAnimation>
@@ -73,6 +74,7 @@ void BackgroundMainWindow::setBlurAnimation(qreal s, qreal e, int duration)
 void BackgroundMainWindow::setImg(const QImage &nImg)
 {
     img = nImg;
+    setProperty("islandTemp", Islands::warmth(nImg));
     if (!img.isNull())
     {
         bgCacheSrc = img.scaled(width(),height(),Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
@@ -106,6 +108,12 @@ void BackgroundMainWindow::paintEvent(QPaintEvent *event)
         painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter.drawPixmap(0, 0, bgCache);
         painter.fillRect(rect(), opColor);
+        if (Islands::active()) Islands::field(painter,rect(),property("islandTemp").toInt(),true);
+    }
+    else if (Islands::active())
+    {
+        QPainter painter(this);
+        Islands::field(painter,rect());
     }
     else
     {

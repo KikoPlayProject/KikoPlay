@@ -1,4 +1,6 @@
 #include "kplaintextedit.h"
+#include "UI/islands.h"
+#include <QTimer>
 #include "UI/ela/ElaMenu.h"
 #include "UI/widgets/fonticonbutton.h"
 #include "UI/widgets/klineedit.h"
@@ -25,6 +27,15 @@ SearchWidget::SearchWidget(QPlainTextEdit* editor) : QWidget(editor), editor(edi
     caseCheck->setCheckable(true);
     caseCheck->setObjectName(QStringLiteral("FontIconToolButton"));
 
+    searchLine->setAccessibleName(tr("Find"));
+    prevButton->setAccessibleName(tr("Previous match"));
+    nextButton->setAccessibleName(tr("Next match"));
+    closeButton->setAccessibleName(tr("Close search"));
+    caseCheck->setAccessibleName(tr("Match case"));
+    for (auto *button : {prevButton, nextButton, caseCheck, closeButton}) {
+        button->setToolTip(button->accessibleName());
+        button->setAutoDefault(false);
+    }
     QHBoxLayout* layout = new QHBoxLayout(this);
     layout->setContentsMargins(10, 6, 6, 6);
     setMinimumWidth(120);
@@ -36,10 +47,14 @@ SearchWidget::SearchWidget(QPlainTextEdit* editor) : QWidget(editor), editor(edi
     layout->addWidget(closeButton);
 
     connect(searchLine, &QLineEdit::textChanged, this, &SearchWidget::search);
+    connect(editor, &QPlainTextEdit::textChanged, this, [this] {
+        if (!isHidden()) highlightAllMatches();
+    });
     connect(searchLine, &QLineEdit::returnPressed, this, &SearchWidget::findNext);
     connect(prevButton, &QPushButton::clicked, this, &SearchWidget::findPrevious);
     connect(nextButton, &QPushButton::clicked, this, &SearchWidget::findNext);
     connect(closeButton, &QPushButton::clicked, this, &SearchWidget::hideSearch);
+    connect(caseCheck, &QPushButton::toggled, this, &SearchWidget::highlightAllMatches);
 
     hide();
 }
@@ -54,7 +69,14 @@ void SearchWidget::show()
 void SearchWidget::adjustPosition()
 {
     if (!editor) return;
-    move(editor->rect().right() - width() - 10, 10);
+    if (Islands::active()) {
+        const QRect area=editor->contentsRect().adjusted(3,3,-3,-3);
+        setGeometry(area.x(),area.y(),qMax(1,area.width()),sizeHint().height());
+        raise();
+    } else {
+        adjustSize();
+        move(editor->rect().right() - width() - 10, 10);
+    }
 }
 
 void SearchWidget::search()
@@ -103,7 +125,16 @@ void SearchWidget::highlightAllMatches()
     QTextCursor cursor(editor->document());
     QString searchString = searchLine->text();
 
-    QColor color = QColor(255, 147, 8);
+    const auto enableNavigation = [this](bool enabled) {
+        prevButton->setEnabled(enabled);
+        nextButton->setEnabled(enabled);
+    };
+    if (searchString.isEmpty()) {
+        enableNavigation(false);
+        editor->setExtraSelections({});
+        return;
+    }
+    QColor color = Islands::active() ? QColor(164,222,255) : QColor(255,147,8);
 
     while (!cursor.isNull() && !cursor.atEnd())
     {
@@ -114,11 +145,13 @@ void SearchWidget::highlightAllMatches()
         {
             QTextEdit::ExtraSelection extra;
             extra.format.setBackground(color);
+            if (Islands::active()) extra.format.setForeground(QColor(16,34,56));
             extra.cursor = cursor;
             extraSelections.append(extra);
         }
     }
 
+    enableNavigation(!extraSelections.isEmpty());
     editor->setExtraSelections(extraSelections);
 }
 
@@ -135,7 +168,8 @@ void KPlainTextEdit::toggleSearch()
 {
     if (searchWidget)
     {
-        searchWidget->isVisible() ? hideSearch() : searchWidget->show();
+        if (searchWidget->isVisible()) hideSearch();
+        else { searchWidget->show(); layoutSearch(); searchWidget->highlightAllMatches(); }
     }
 }
 
@@ -144,6 +178,7 @@ void KPlainTextEdit::hideSearch()
     if (searchWidget)
     {
         searchWidget->hide();
+        layoutSearch();
         setExtraSelections({});
         this->setFocus();
     }
@@ -152,7 +187,32 @@ void KPlainTextEdit::hideSearch()
 void KPlainTextEdit::resizeEvent(QResizeEvent* event)
 {
     QPlainTextEdit::resizeEvent(event);
-    if (searchWidget) searchWidget->adjustPosition();
+    layoutSearch();
+}
+
+void KPlainTextEdit::changeEvent(QEvent *event)
+{
+    QPlainTextEdit::changeEvent(event);
+    if (searchWidget && !searchWidget->isHidden() && (event->type()==QEvent::StyleChange || event->type()==QEvent::FontChange)) {
+        QTimer::singleShot(0,this,[this]{
+            layoutSearch();
+            if (!searchWidget->isHidden()) searchWidget->highlightAllMatches();
+        });
+    }
+}
+
+void KPlainTextEdit::layoutSearch()
+{
+    if (!searchWidget) return;
+    const bool open = !searchWidget->isHidden();
+    if (open) searchWidget->adjustPosition();
+    const int reserve = open && Islands::active() ? searchWidget->height()+8 : 0;
+    const int delta = reserve - property("islandsSearchInset").toInt();
+    if (!delta) return;
+    setProperty("islandsSearchInset",reserve);
+    auto margins = viewportMargins();
+    margins.setTop(qMax(0,margins.top()+delta));
+    setViewportMargins(margins);
 }
 
 void KPlainTextEdit::contextMenuEvent(QContextMenuEvent *event)

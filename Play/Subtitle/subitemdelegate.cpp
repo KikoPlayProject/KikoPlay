@@ -1,4 +1,5 @@
 #include "subitemdelegate.h"
+#include "UI/islandrow.h"
 #include "subtitlemodel.h"
 #include <QPainter>
 
@@ -23,7 +24,8 @@ void SubItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     painter->setBrush(QColor(255, 255, 255, 40));
     painter->setPen(Qt::NoPen);
 
-    if (option.state & QStyle::State_Selected)
+    if (Islands::active()) Islands::row(painter,itemRect,option);
+    else if (option.state & QStyle::State_Selected)
     {
         painter->drawRect(itemRect);
     }
@@ -82,7 +84,7 @@ double SubItemDelegate::setTextLayout(const QModelIndex &index, QList<QSharedPoi
         textFormat.start = 0;
         textFormat.length = line.length();
         textFormat.format.setFontPointSize(12);
-        textFormat.format.setForeground(QColor(255, 255, 255, 200));
+        textFormat.format.setForeground(Islands::active()?QColor(240,246,255):QColor(255, 255, 255, 200));
         lineLayout->setFormats({textFormat});
 
         lineLayout->beginLayout();
@@ -115,7 +117,7 @@ double SubItemDelegate::setTimeLayout(const QModelIndex &index, QTextLayout &lay
     timeFormat.start = 0;
     timeFormat.length = subTime.length();
     timeFormat.format.setFontPointSize(10);
-    timeFormat.format.setForeground(QColor(255, 255, 255, 100));
+    timeFormat.format.setForeground(Islands::active()?QColor(190,215,244):QColor(255, 255, 255, 100));
 
     layout.setFormats({timeFormat});
     layout.setText(subTime);

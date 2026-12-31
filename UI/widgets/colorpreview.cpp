@@ -4,6 +4,7 @@
 #include <QPainterPath>
 #include <QColorDialog>
 #include "UI/stylemanager.h"
+#include "UI/islands.h"
 
 ColorPreview::ColorPreview(QWidget *parent) : QWidget(parent)
 {
@@ -46,6 +47,25 @@ void ColorPreview::paintEvent(QPaintEvent *event)
     QPainter p(this);
     p.setRenderHints(QPainter::Antialiasing, true);
     p.setRenderHints(QPainter::SmoothPixmapTransform, true);
+    if (Islands::active() && useColor && color.isValid()) {
+        const bool selected=checkable && isChecked;
+        const bool hover=isEnabled() && (isEnter || hasFocus());
+        const QRectF edge=QRectF(rect()).adjusted(1,1,-1,-1);
+        const QRectF face=edge.adjusted(2.5,2.5,-2.5,-2.5);
+        if(face.isEmpty())return;
+        p.setOpacity(isEnabled()?1.:.55);
+        p.setPen(QPen(selected||hover?Islands::accent():QColor(154,183,222,135),selected?2.:hover?1.5:1.));
+        p.setBrush(QColor(17,29,51));p.drawRoundedRect(edge,9,9);
+        p.setPen(Qt::NoPen);p.setBrush(color);p.drawRoundedRect(face,6,6);
+        if(selected){
+            // The badge is opaque so even a white or transparent sample has a visible check.
+            const qreal side=qMin(16.,qMin(face.width(),face.height()));
+            QRectF badge(0,0,side,side);badge.moveCenter(face.center());
+            p.setBrush(QColor(14,31,58));p.setPen(QPen(QColor(226,247,255),1));p.drawEllipse(badge);
+            Islands::glyph(p,badge.adjusted(1,1,-1,-1),Islands::Glyph::Check,QColor(231,250,255));
+        }
+        return;
+    }
     QPainterPath path;
     path.addRoundedRect(0, 0, width(), height(), 4, 4);
     p.setClipPath(path);

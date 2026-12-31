@@ -1,4 +1,8 @@
 #include "dirselectwidget.h"
+#include "UI/islands.h"
+#include <QLineEdit>
+#include <QEvent>
+#include <QPainter>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -24,7 +28,29 @@ DirSelectWidget::DirSelectWidget(QWidget *parent) : QWidget(parent), dirChanged(
     dirEdit->setFont(dirEditFont);
 
 
-    QLabel *spaceTip=new QLabel(this);
+    // Keep the native edit/caret out of the overlaid free-space label.
+    class DiskLabel final : public QLabel {
+    public:
+        explicit DiskLabel(QComboBox *box):QLabel(box),box(box),base(box->lineEdit()->textMargins()){}
+    protected:
+        void paintEvent(QPaintEvent *e) override {
+            if(!Islands::active()){QLabel::paintEvent(e);return;}
+            QPainter p(this);
+            p.setPen(isEnabled()?QColor(195,233,255):QColor(162,176,201));
+            p.drawText(contentsRect(),Qt::AlignRight|Qt::AlignVCenter|Qt::TextSingleLine,text());
+        }
+        void resizeEvent(QResizeEvent *e) override {QLabel::resizeEvent(e);reserve();}
+        void changeEvent(QEvent *e) override {QLabel::changeEvent(e);if(e->type()==QEvent::StyleChange)reserve();}
+    private:
+        void reserve(){
+            auto line=box->lineEdit();if(!line)return;
+            auto m=base;if(Islands::active())m.setRight(base.right()+width()+12);
+            if(line->textMargins()!=m)line->setTextMargins(m);
+        }
+        QComboBox *box;
+        QMargins base;
+    };
+    QLabel *spaceTip=new DiskLabel(dirEdit);
     spaceTip->setObjectName(QStringLiteral("SpaceTip"));
     QHBoxLayout *dirHLayout=new QHBoxLayout();
     dirHLayout->addStretch(1);

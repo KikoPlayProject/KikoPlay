@@ -26,6 +26,7 @@
 #include "Def.h"
 #include "ElaEventBus.h"
 #include "ElaIconButton.h"
+#include "UI/islandchrome.h"
 #include "ElaTheme.h"
 #include "private/ElaAppBarPrivate.h"
 #include "globalobjects.h"
@@ -425,8 +426,19 @@ int ElaAppBar::takeOverNativeEvent(const QByteArray& eventType, void* message, l
         }
         return 0;
     }
+    case WM_CANCELMODE:
+    case WM_NCMOUSELEAVE:
     case WM_NCACTIVATE:
     {
+        if ((uMsg!=WM_NCACTIVATE || !wParam) && d->_maxButton) {
+            static_cast<Islands::WindowKey *>(d->_maxButton)->nativeContact(false);
+            if (d->_isHoverMaxButton) {
+                d->_isHoverMaxButton=false;
+                d->_maxButton->setIsSelected(false);
+                d->_maxButton->update();
+            }
+        }
+        if (uMsg!=WM_NCACTIVATE) return 0;
         *result = TRUE;
         return 1;
     }
@@ -520,6 +532,7 @@ int ElaAppBar::takeOverNativeEvent(const QByteArray& eventType, void* message, l
             if (d->_isHoverMaxButton)
             {
                 d->_isHoverMaxButton = false;
+                static_cast<Islands::WindowKey *>(d->_maxButton)->nativeContact(false);
                 d->_maxButton->setIsSelected(false);
                 d->_maxButton->update();
             }
@@ -615,6 +628,8 @@ int ElaAppBar::takeOverNativeEvent(const QByteArray& eventType, void* message, l
     }
     case WM_NCLBUTTONDOWN:
     {
+        if (d->_maxButton && wParam==HTZOOM && !d->_pIsOnlyAllowMinAndClose)
+            static_cast<Islands::WindowKey *>(d->_maxButton)->nativeContact(true);
         QVariantMap postData;
         postData.insert("WMClickType", ElaAppBarType::WMNCLBUTTONDOWN);
         ElaEventBus::getInstance()->post("WMWindowClicked", postData);
@@ -626,6 +641,7 @@ int ElaAppBar::takeOverNativeEvent(const QByteArray& eventType, void* message, l
     }
     case WM_NCLBUTTONUP:
     {
+        if (d->_maxButton) static_cast<Islands::WindowKey *>(d->_maxButton)->nativeContact(false);
         QVariantMap postData;
         postData.insert("WMClickType", ElaAppBarType::WMNCLBUTTONDOWN);
         ElaEventBus::getInstance()->post("WMWindowClicked", postData);
@@ -887,7 +903,7 @@ void ElaAppBar::initMainControls()
         d->_titleLabel->setVisible(title.isEmpty() ? false : true);
     });
 
-    d->_appButton = new ElaToolButton(this);
+    d->_appButton = new Islands::AppsKey(this);
     d->_appButton->setElaIcon(ElaIconType::Grid2);
     d->_appButton->setIconSize(QSize(24, 24));
     d->_appButton->setBorderRadius(0);
@@ -898,19 +914,24 @@ void ElaAppBar::initMainControls()
     appSelfTheme->setThemeColor(ElaThemeType::Dark, ElaThemeType::BasicHoverAlpha, hoverColor);
     d->_appButton->setSelfTheme(appSelfTheme);
 
-    d->_minButton = new ElaIconButton(ElaIconType::WindowMinimize, 16, 45, 45, this);
+    d->_minButton = new Islands::WindowKey(ElaIconType::WindowMinimize, 16, 45, 45, this);
+    d->_minButton->setAccessibleName(tr("Minimize"));
     d->_minButton->setLightIconColor(btnColor);
     d->_minButton->setLightHoverIconColor(btnColor);
     d->_minButton->setDarkHoverColor(hoverColor);
     connect(d->_minButton, &ElaIconButton::clicked, d, &ElaAppBarPrivate::onMinButtonClicked);
 
-    d->_maxButton = new ElaIconButton(ElaIconType::Square, 16, 45, 45, this);
+    d->_maxButton = new Islands::WindowKey(ElaIconType::Square, 16, 45, 45, this);
+    d->_maxButton->setAccessibleName(tr("Maximize / Restore"));
     d->_maxButton->setLightIconColor(btnColor);
     d->_maxButton->setLightHoverIconColor(btnColor);
     d->_maxButton->setDarkHoverColor(hoverColor);
     connect(d->_maxButton, &ElaIconButton::clicked, d, &ElaAppBarPrivate::onMaxButtonClicked);
 
-    d->_closeButton = new ElaIconButton(ElaIconType::Xmark, 18, 45, 45, this);
+    d->_closeButton = new Islands::WindowKey(ElaIconType::Xmark, 18, 45, 45, this);
+    d->_closeButton->setAccessibleName(tr("Close"));
+    d->_appButton->setAccessibleName(tr("Apps"));
+    d->_stayTopButton->setAccessibleName(tr("Stay on top"));
     d->_closeButton->setLightHoverColor(QColor(0xE8, 0x11, 0x23));
     d->_closeButton->setDarkHoverColor(QColor(0xE8, 0x11, 0x23));
     d->_closeButton->setLightHoverIconColor(btnColor);
@@ -952,26 +973,27 @@ void ElaAppBar::initDialogControls()
         d->_titleLabel->setVisible(title.isEmpty() ? false : true);
     });
 
-    GlobalObjects::iconfont->setPointSize(13);
-    QFontMetrics fm(*GlobalObjects::iconfont);
+    QFont dialogFont(*GlobalObjects::iconfont);
+    dialogFont.setPointSize(13);
+    QFontMetrics fm(dialogFont);
     int btnH = qMax(fm.horizontalAdvance(QChar(0xe60b)), fm.horizontalAdvance(QChar(0xe680)));
     btnH = qMax(btnH, fm.height())*1.6;
     QSize btnSize(btnH, btnH);
 
-    d->_dialogCloseButton = new QPushButton(this);
+    d->_dialogCloseButton = new Islands::DialogKey(Islands::Caption::Close, tr("Close"), this);
     d->_dialogCloseButton->setObjectName(QStringLiteral("DialogCloseButton"));
     d->_dialogCloseButton->setFixedSize(btnSize);
-    d->_dialogCloseButton->setFont(*GlobalObjects::iconfont);
+    d->_dialogCloseButton->setFont(dialogFont);
     d->_dialogCloseButton->setText(QChar(0xe60b));
     QObject::connect(d->_dialogCloseButton, &QPushButton::clicked, this, &ElaAppBar::closeButtonClicked);
     d->_dialogCloseButton->setDefault(false);
     d->_dialogCloseButton->setAutoDefault(false);
     d->_customWidgets.append(d->_dialogCloseButton);
 
-    d->_dialogAcceptButton = new QPushButton(this);
+    d->_dialogAcceptButton = new Islands::DialogKey(Islands::Caption::Accept, tr("Accept"), this);
     d->_dialogAcceptButton->setObjectName(QStringLiteral("DialogAcceptButton"));
     d->_dialogAcceptButton->setFixedSize(btnSize);
-    d->_dialogAcceptButton->setFont(*GlobalObjects::iconfont);
+    d->_dialogAcceptButton->setFont(dialogFont);
     d->_dialogAcceptButton->setText(QChar(0xe680));
     QObject::connect(d->_dialogAcceptButton, &QPushButton::clicked, this, &ElaAppBar::acceptButtonClicked);
     d->_dialogAcceptButton->setDefault(false);
@@ -1013,36 +1035,37 @@ void ElaAppBar::initAppDialogControls()
         d->_titleLabel->setVisible(title.isEmpty() ? false : true);
     });
 
-    GlobalObjects::iconfont->setPointSize(13);
-    QFontMetrics fm(*GlobalObjects::iconfont);
+    QFont dialogFont(*GlobalObjects::iconfont);
+    dialogFont.setPointSize(13);
+    QFontMetrics fm(dialogFont);
     int btnH = qMax(fm.horizontalAdvance(QChar(0xe60b)), fm.horizontalAdvance(QChar(0xe680)));
     btnH = qMax(btnH, fm.height())*1.6;
     QSize btnSize(btnH, btnH);
 
-    d->_dialogCloseButton = new QPushButton(this);
+    d->_dialogCloseButton = new Islands::DialogKey(Islands::Caption::Close, tr("Close"), this);
     d->_dialogCloseButton->setObjectName(QStringLiteral("DialogCloseButton"));
     d->_dialogCloseButton->setFixedSize(btnSize);
-    d->_dialogCloseButton->setFont(*GlobalObjects::iconfont);
+    d->_dialogCloseButton->setFont(dialogFont);
     d->_dialogCloseButton->setText(QChar(0xe60b));
     QObject::connect(d->_dialogCloseButton, &QPushButton::clicked, this, &ElaAppBar::closeButtonClicked);
     d->_dialogCloseButton->setDefault(false);
     d->_dialogCloseButton->setAutoDefault(false);
     d->_customWidgets.append(d->_dialogCloseButton);
 
-    d->_dialogHideButton = new QPushButton(this);
+    d->_dialogHideButton = new Islands::DialogKey(Islands::Caption::Hide, tr("Hide"), this);
     d->_dialogHideButton->setObjectName(QStringLiteral("DialogHideButton"));
     d->_dialogHideButton->setFixedSize(btnSize);
-    d->_dialogHideButton->setFont(*GlobalObjects::iconfont);
+    d->_dialogHideButton->setFont(dialogFont);
     d->_dialogHideButton->setText(QChar(0xe651));
     QObject::connect(d->_dialogHideButton, &QPushButton::clicked, this, &ElaAppBar::hideButtonClicked);
     d->_dialogHideButton->setDefault(false);
     d->_dialogHideButton->setAutoDefault(false);
     d->_customWidgets.append(d->_dialogHideButton);
 
-    d->_dialogPinButton = new QPushButton(this);
+    d->_dialogPinButton = new Islands::DialogKey(Islands::Caption::Pin, tr("Pin / Unpin"), this);
     d->_dialogPinButton->setObjectName(QStringLiteral("DialogHideButton"));
     d->_dialogPinButton->setFixedSize(btnSize);
-    d->_dialogPinButton->setFont(*GlobalObjects::iconfont);
+    d->_dialogPinButton->setFont(dialogFont);
     d->_dialogPinButton->setText(QChar(0xe864));
     QObject::connect(d->_dialogPinButton, &QPushButton::clicked, this, &ElaAppBar::pinButtonClicked);
     d->_dialogPinButton->setDefault(false);

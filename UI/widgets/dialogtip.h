@@ -28,6 +28,11 @@ private:
     const int showDuration = 2500;
 
     QString elideMessage(const QString &msg);
+    QPoint anchor(bool outside) const;
+    void fitMessage();
+    void reanchor();
+    bool usesRail() const;
+    void reserveRail(bool show);
 protected:
     bool eventFilter(QObject *obj, QEvent *event) override;
     void paintEvent(QPaintEvent *event) override;

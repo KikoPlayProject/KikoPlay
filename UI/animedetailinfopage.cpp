@@ -1,4 +1,6 @@
 #include "animedetailinfopage.h"
+#include "islands.h"
+#include <QPainter>
 #include <QStackedLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -41,6 +43,60 @@
 #include "widgets/floatscrollbar.h"
 #include "globalobjects.h"
 
+namespace {
+class LibraryTag final : public QPushButton {
+public:
+    LibraryTag(const QString &tag, QWidget *parent):QPushButton(tag,parent) {
+        setAccessibleName(tag);setToolTip(tag.toHtmlEscaped());
+    }
+    QSize sizeHint() const override {
+        auto hint=QPushButton::sizeHint();
+        if(Islands::active())hint.setWidth(qBound(40,fontMetrics().horizontalAdvance(text())+(isCheckable()?36:18),180));
+        return hint;
+    }
+protected:
+    void paintEvent(QPaintEvent *e) override {
+        if(!Islands::active()){QPushButton::paintEvent(e);return;}
+        QPainter p(this);
+        Islands::keycap(p,QRectF(rect()).adjusted(1,1,-1,-1),isEnabled(),underMouse(),isDown(),isChecked(),hasFocus());
+        const QColor ink=isEnabled()?QColor(234,244,255):QColor(150,167,192);
+        p.translate(0,isDown()?1:0);
+        auto label=rect().adjusted(8,0,-8,0);
+        if(isChecked()){
+            Islands::glyph(p,QRectF(7,(height()-16)*.5,16,16),Islands::Glyph::Check,isEnabled()?Islands::accent():ink);
+            label.setLeft(25);
+        }
+        p.setPen(ink);p.drawText(label,Qt::AlignCenter|Qt::TextSingleLine,fontMetrics().elidedText(text(),Qt::ElideRight,qMax(0,label.width())));
+    }
+};
+class DetailTitle final : public QLabel {
+    QString full, link;
+    void display() {
+        if(full.isEmpty()){clear();return;}
+        const auto name=Islands::active()?fontMetrics().elidedText(full,Qt::ElideRight,qMax(0,contentsRect().width()-3)):full;
+        const auto html=QStringLiteral("<a style='color: white; text-decoration: none;' href=\"%1\">%2</a>").arg(link.toHtmlEscaped(),name.toHtmlEscaped());
+        if(text()!=html)setText(html);
+    }
+public:
+    using QLabel::QLabel;
+    void setTitle(const QString &name,const QString &url){
+        full=name;link=url;setAccessibleName(name);setToolTip(name.toHtmlEscaped());display();updateGeometry();
+    }
+    QSize sizeHint() const override {
+        const auto hint=QLabel::sizeHint();
+        return Islands::active()?QSize(fontMetrics().horizontalAdvance(full)+4,qMax(fontMetrics().height(),hint.height())):hint;
+    }
+    QSize minimumSizeHint() const override {
+        return Islands::active()?QSize(0,fontMetrics().height()):QLabel::minimumSizeHint();
+    }
+protected:
+    void resizeEvent(QResizeEvent *e) override {QLabel::resizeEvent(e);display();}
+    void changeEvent(QEvent *e) override {
+        QLabel::changeEvent(e);
+        if(e->type()==QEvent::StyleChange || e->type()==QEvent::FontChange)display();
+    }
+};
+}
 int CharacterWidget::maxCrtItemWidth = 0;
 int CharacterWidget::crtItemHeight = 0;
 
@@ -75,6 +131,13 @@ bool AnimeDetailInfoPage::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched==coverLabel)
     {
+        // Retain classic pixmap geometry. No second cover fetch during paint.
+        if (event->type() == QEvent::Paint && Islands::active() && coverLabel->property("missingCover").toBool())
+        {
+            QPainter painter(coverLabel);
+            AnimeItemDelegate::drawPlaceholder(painter, coverLabel->contentsRect());
+            return true;
+        }
         if (event->type() == QEvent::MouseButtonDblClick)
         {
             if (currentAnime && !currentAnime->rawCover().isNull())
@@ -91,7 +154,7 @@ bool AnimeDetailInfoPage::eventFilter(QObject *watched, QEvent *event)
 void AnimeDetailInfoPage::initPageUI()
 {
     QWidget *titleContainer = new QWidget(this);
-    titleLabel = new QLabel(titleContainer);
+    titleLabel = new DetailTitle(titleContainer);
     titleLabel->setObjectName(QStringLiteral("AnimeDetailTitle"));
     QFont titleLabelFont(GlobalObjects::normalFont);
     titleLabelFont.setPointSizeF(GlobalObjects::fontSize(20));
@@ -99,13 +162,15 @@ void AnimeDetailInfoPage::initPageUI()
     titleLabel->setOpenExternalLinks(true);
 
     GlobalObjects::iconfont->setPointSize(16);
-    QPushButton *backButton = new QPushButton(titleContainer);
+    QPushButton *backButton = new Islands::Transport(Islands::Glyph::Back,titleContainer);
+    backButton->setAccessibleName(tr("Back"));
     backButton->setFont(*GlobalObjects::iconfont);
     backButton->setText(QChar(0xe945));
     backButton->setObjectName(QStringLiteral("AnimeDetailBack"));
     QObject::connect(backButton, &QPushButton::clicked, this, &AnimeDetailInfoPage::back);
 
-    QPushButton *editButton =  new QPushButton(titleContainer);
+    QPushButton *editButton = new Islands::Transport(Islands::Glyph::Edit,titleContainer);
+    editButton->setAccessibleName(tr("Edit"));
     editButton->setFont(*GlobalObjects::iconfont);
     editButton->setText(QChar(0xe60a));
     editButton->setObjectName(QStringLiteral("LibraryPageButton"));
@@ -144,6 +209,7 @@ void AnimeDetailInfoPage::initPageUI()
     titleHLayout->addSpacing(16);
     titleHLayout->addWidget(backButton);
     titleHLayout->addSpacing(16);
+
     titleHLayout->addWidget(titleLabel);
     titleHLayout->addWidget(editButton);
     titleHLayout->addStretch(1);
@@ -224,6 +290,7 @@ QWidget *AnimeDetailInfoPage::initInfoPage()
     QWidget *pageContainer = new QWidget(this);
 
     coverLabel = new QLabel(pageContainer);
+    coverLabel->setObjectName(QStringLiteral("DetailCover"));
     coverLabel->setAlignment(Qt::AlignCenter);
     coverLabel->setScaledContents(true);
     coverLabel->installEventFilter(this);
@@ -825,7 +892,9 @@ void AnimeDetailInfoPage::updateCover()
     const int w = AnimeItemDelegate::CoverWidth * 1.4;
     const int h = AnimeItemDelegate::CoverHeight * 1.4;
     QPixmap dest(w*pxR, h*pxR);
-    QPixmap cover = currentAnime->rawCover().isNull() ? nullCover : currentAnime->rawCover();
+    QPixmap cover = currentAnime->rawCover();
+    coverLabel->setProperty("missingCover", cover.isNull());
+    if (cover.isNull()) cover = nullCover;
     QPixmap coverDest = cover.scaled(w*2, h*2, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
     dest.setDevicePixelRatio(pxR);
     dest.fill(Qt::transparent);
@@ -842,8 +911,7 @@ void AnimeDetailInfoPage::updateCover()
 
 void AnimeDetailInfoPage::refreshCurInfo()
 {
-    titleLabel->setText(QString("<a style='color: white; text-decoration: none;' href = \"%1\">%2</a>")
-                            .arg(currentAnime->url(), currentAnime->name()));
+    static_cast<DetailTitle*>(titleLabel)->setTitle(currentAnime->name(),currentAnime->url());
 
     const QString itemTpl = "<p><font style='color: #d0d0d0;'>%1</font>%2</p>";
     QString displayDesc = currentAnime->description();
@@ -1258,7 +1326,7 @@ void TagPanel::addTag(const QStringList &tags)
     for (const QString &tag : tags)
     {
         if (tagList.contains(tag)) continue;
-        QPushButton *tagButton=new QPushButton(tag,this);
+        QPushButton *tagButton=new LibraryTag(tag,this);
         tagButton->setObjectName(QStringLiteral("TagButton"));
         tagButton->setCheckable(allowCheck);
         QFont tagButtonFont(GlobalObjects::normalFont);

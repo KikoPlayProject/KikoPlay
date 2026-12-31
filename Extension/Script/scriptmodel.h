@@ -77,7 +77,8 @@ signals:
 private:
     const int iconSize = 22;
     const int space = 4;
-    mutable QPoint mousePos;
+    QPoint mousePos{-1, -1};
+    int activeAction = -1;
 
     QPoint getIconStartPos(const QStyleOptionViewItem &option, const QModelIndex &index) const;
     QRect getIconRect(int type, const QStyleOptionViewItem &option, const QModelIndex &index) const;

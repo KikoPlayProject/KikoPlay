@@ -1,4 +1,5 @@
 #include "autodownloadwindow.h"
+#include "islands.h"
 #include "UI/ela/ElaMenu.h"
 #include "UI/widgets/component/ktreeviewitemdelegate.h"
 #include "UI/widgets/floatscrollbar.h"
@@ -91,12 +92,12 @@ AutoDownloadWindow::AutoDownloadWindow(QWidget *parent) : QWidget(parent)
     urlView->setContextMenuPolicy(Qt::CustomContextMenu);
     QObject::connect(GlobalObjects::autoDownloadManager->urlModel, &URLModel::rowsInserted, urlView, &QTreeView::scrollToBottom);
 
-    QToolButton *logPage=new QToolButton(this);
+    QToolButton *logPage=new Islands::TabButton(this);
     logPage->setObjectName(QStringLiteral("DownloadInfoPageButton"));
     logPage->setText(tr("Log"));
     logPage->setCheckable(true);
 
-    QToolButton *urlPage=new QToolButton(this);
+    QToolButton *urlPage=new Islands::TabButton(this);
     urlPage->setObjectName(QStringLiteral("DownloadInfoPageButton"));
     urlPage->setText(tr("Staging URI"));
     urlPage->setCheckable(true);

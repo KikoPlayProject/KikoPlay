@@ -33,6 +33,7 @@ AnimeBatchAction::AnimeBatchAction(AnimeModel *animeModel, QWidget *parent) :
     animeView->setModel(proxyModel);
 
     QPushButton *selectAll = new KPushButton(tr("Select All/Cancel"),this);
+    selectAll->setAccessibleName(tr("Select All/Cancel"));
     QPushButton *updateInfo = new KPushButton(tr("Update Info"),this);
     QPushButton *updateTags = new KPushButton(tr("Update Tag"),this);
     QPushButton *removeAnime = new KPushButton(tr("Remove"),this);

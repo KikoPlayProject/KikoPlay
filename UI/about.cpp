@@ -9,8 +9,10 @@
 About::About(QWidget *parent) : CFramelessDialog("",parent)
 {
     QLabel *logo=new QLabel(this);
-    GlobalObjects::iconfont->setPointSize(96);
-    logo->setFont(*GlobalObjects::iconfont);
+    QFont mark(*GlobalObjects::iconfont);
+    mark.setPointSize(96);
+    logo->setFont(mark);
+    logo->setAccessibleName(QStringLiteral("KikoPlay"));
     logo->setText(QChar(0xe654));
     logo->setAlignment(Qt::AlignCenter);
     QLabel *info = new QLabel(tr("KikoPlay - NOT ONLY A Full-Featured Danmu Player<br/>"
@@ -21,6 +23,7 @@ About::About(QWidget *parent) : CFramelessDialog("",parent)
     info->setAlignment(Qt::AlignCenter);
     KPlainTextEdit *libsInfo=new KPlainTextEdit(this);
     libsInfo->setReadOnly(true);
+    libsInfo->setAccessibleName(QStringLiteral("KikoPlay · Licenses"));
     QFile aboutFile(":/res/about");
     aboutFile.open(QFile::ReadOnly);
     if (aboutFile.isOpen())

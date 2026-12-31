@@ -1,4 +1,5 @@
 #include "librarywindow.h"
+#include "islandkeys.h"
 #include <QListView>
 #include <QTreeView>
 #include <QToolButton>
@@ -65,7 +66,7 @@ LibraryWindow::LibraryWindow(QWidget *parent) : QWidget(parent), animeViewing(fa
 
 void LibraryWindow::initUI()
 {
-    QWidget *baseContainer = new QWidget(this);
+    QWidget *baseContainer = new Islands::Panel(Islands::Plate::Card,this);
     splitter = new QSplitter(baseContainer);
 
     initAnimeView();
@@ -745,7 +746,7 @@ AnimeFilterBox::AnimeFilterBox(QWidget *parent)
     });
 
 
-    QToolButton *optionsButton = new QToolButton;
+    QToolButton *optionsButton = new Islands::ToolKey;
 
     optionsButton->setCursor(Qt::ArrowCursor);
 

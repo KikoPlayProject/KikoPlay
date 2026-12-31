@@ -8,6 +8,7 @@ class AnimeItemDelegate : public QStyledItemDelegate
 public:
     explicit AnimeItemDelegate(QObject *parent = nullptr);
     static int CoverWidth, CoverHeight, TitleHeight;
+    static void drawPlaceholder(QPainter &p, const QRectF &box);
     void setBlockCoverFetch(bool on) { blockCoverFetch = on; }
     void setBorderColor(const QColor &color);
 

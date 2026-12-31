@@ -1,4 +1,6 @@
 #include "keyactionpage.h"
+#include "UI/islands.h"
+#include <QPainter>
 #include <QTreeView>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -20,6 +22,20 @@
 #include "UI/widgets/floatscrollbar.h"
 #include "UI/widgets/kpushbutton.h"
 #include "globalobjects.h"
+
+namespace {
+class ShortcutField final : public QKeySequenceEdit {
+public:
+    explicit ShortcutField(QWidget *parent) : QKeySequenceEdit(parent) { setAttribute(Qt::WA_Hover); }
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        if (!Islands::active()) return QKeySequenceEdit::paintEvent(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        Islands::keycap(painter, QRectF(rect()).adjusted(1.5,1.5,-1.5,-1.5), isEnabled(), underMouse(), false, false, hasFocus());
+    }
+};
+}
 
 KeyActionPage::KeyActionPage(QWidget *parent) : SettingPage(parent)
 {
@@ -56,7 +72,7 @@ KeyActionPage::KeyActionPage(QWidget *parent) : SettingPage(parent)
         auto selection = shortcutView->selectionModel()->selectedRows((int)KeyActionModel::Columns::KEY);
         if (selection.empty()) return;
         std::sort(selection.begin(), selection.end(), [](const QModelIndex &a, const QModelIndex &b){
-            return a.row() >= b.row();
+            return a.row() > b.row();
         });
         for (const QModelIndex &index : selection)
         {
@@ -147,11 +163,15 @@ KeyActionEditDialog::KeyActionEditDialog(const KeyActionItem *item, QWidget *par
     CFramelessDialog(tr("Edit Key Action"), parent, true), triggerType(KeyActionItem::KEY_PRESS), action(nullptr), refItem(item)
 {
     QLabel *shortcutTip = new QLabel(tr("Shortcut Key"), this);
-    QKeySequenceEdit *keyEdit = new QKeySequenceEdit(this);
+    QKeySequenceEdit *keyEdit = new ShortcutField(this);
+    keyEdit->setAccessibleName(shortcutTip->text());
+    shortcutTip->setBuddy(keyEdit);
     QLabel *actionTypeTip = new QLabel(tr("Action"), this);
     ElaComboBox *actionCombo = new ElaComboBox(this);
     QLabel *triggerTypeTip = new QLabel(tr("Trigger"), this);
     ElaComboBox *triggerCombo = new ElaComboBox(this);
+    actionCombo->setAccessibleName(actionTypeTip->text());
+    triggerCombo->setAccessibleName(triggerTypeTip->text());
 
     QGridLayout *gLayout = new QGridLayout(this);
     gLayout->setColumnStretch(2, 1);
@@ -161,6 +181,15 @@ KeyActionEditDialog::KeyActionEditDialog(const KeyActionItem *item, QWidget *par
     gLayout->addWidget(triggerCombo, 0, 4);
     gLayout->addWidget(shortcutTip, 1, 0);
     gLayout->addWidget(keyEdit, 1, 1, 1, 5);
+    warning = new QLabel(this);
+    warning->setObjectName(QStringLiteral("KeyEditWarning"));
+    warning->setTextFormat(Qt::PlainText);
+    warning->setWordWrap(true);
+    warning->hide();
+    gLayout->addWidget(warning, 2, 0, 1, 6, Qt::AlignTop);
+    hideWarning.setSingleShot(true);
+    connect(&hideWarning, &QTimer::timeout, warning, &QWidget::hide);
+    connect(keyEdit, &QKeySequenceEdit::keySequenceChanged, warning, &QWidget::hide);
     setSizeSettingKey("DialogSize/KeyActionEditDialog", QSize(400, 200));
 
     keyEdit->setObjectName(QStringLiteral("KeyEdit"));
@@ -224,7 +253,7 @@ void KeyActionEditDialog::resetActionWidgets(int type)
 
     action = KeyAction::createAction(KeyAction::ActionType(type));
     QGridLayout *layout = static_cast<QGridLayout *>(this->layout());
-    int curRow = layout->rowCount();
+    int curRow = 3; // Rows 0–2 are permanent. QGridLayout does not shrink after deletion.
     bool useRefParam = refItem && refItem->action->actType == type;
     for (int i = 0; i < action->actParams.size(); ++i)
     {
@@ -236,6 +265,7 @@ void KeyActionEditDialog::resetActionWidgets(int type)
         {
             QLabel *tip = new QLabel(param.desc, this);
             ElaSpinBox *spin = new ElaSpinBox(this);
+            spin->setAccessibleName(param.desc);
             spin->setValue(param.val.toInt());
             layout->addWidget(tip, curRow, 0);
             layout->addWidget(spin, curRow, 1, 1, 5);
@@ -249,6 +279,7 @@ void KeyActionEditDialog::resetActionWidgets(int type)
         {
             QLabel *tip = new QLabel(param.desc, this);
             ElaLineEdit *edit = new ElaLineEdit(this);
+            edit->setAccessibleName(param.desc);
             edit->setText(param.val.toString());
             layout->addWidget(tip, curRow, 0);
             layout->addWidget(edit, curRow, 1, 1, 5);
@@ -277,16 +308,21 @@ void KeyActionEditDialog::resetActionWidgets(int type)
 
 void KeyActionEditDialog::onAccept()
 {
+    auto warn = [this](const QString &message) {
+        warning->setText(message);
+        warning->show();
+        hideWarning.start(2500);
+    };
     if (key.isEmpty())
     {
-        showMessage(tr("Key should not be empty"), NM_ERROR | NM_HIDE);
+        warn(tr("Key should not be empty"));
         return;
     }
     if (KeyActionModel::instance()->hasKey(key))
     {
         if (!refItem || refItem->key != key)
         {
-            showMessage(tr("Shortcut key conflicts with \"%1\"").arg(KeyActionModel::instance()->getActionItem(key)->action->getDesc()), NM_ERROR | NM_HIDE);
+            warn(tr("Shortcut key conflicts with \"%1\"").arg(KeyActionModel::instance()->getActionItem(key)->action->getDesc()));
             return;
         }
     }
@@ -295,7 +331,7 @@ void KeyActionEditDialog::onAccept()
         KeyAction::ActionParam &param = action->actParams[i];
         if (param.val.isNull())
         {
-            showMessage(tr("Action Param should not be empty"), NM_ERROR | NM_HIDE);
+            warn(tr("Action Param should not be empty"));
             return;
         }
     }

@@ -1,4 +1,5 @@
 #include "player.h"
+#include "islandkeys.h"
 #include <QVBoxLayout>
 #include <QStackedLayout>
 #include <QFontComboBox>
@@ -575,7 +576,26 @@ void PlayerWindow::setTrackPage(OptionMenuPanel *rootPanel)
     subPanel->addSpliter();
     OptionMenuItem *subDelayMenu = subPanel->addMenu(tr("Subtitle Delay(s)"));
     subDelayMenu->setSelectAble(false);
-    ElaSpinBox *delaySpinBox = new ElaSpinBox(subDelayMenu);
+    // QAbstractSpinBox commits Return but allows it to bubble to the player.
+    // Keep the original editingFinished path; only consume this editor's commit key.
+    class DelayEditor final : public ElaSpinBox {
+    public:
+        using ElaSpinBox::ElaSpinBox;
+    protected:
+        static bool commits(const QKeyEvent *e) {
+            return (e->key()==Qt::Key_Return || e->key()==Qt::Key_Enter) &&
+                   !(e->modifiers() & ~Qt::KeypadModifier);
+        }
+        void keyPressEvent(QKeyEvent *e) override {
+            ElaSpinBox::keyPressEvent(e);
+            if (commits(e)) e->accept();
+        }
+        void keyReleaseEvent(QKeyEvent *e) override {
+            ElaSpinBox::keyReleaseEvent(e);
+            if (commits(e)) e->accept();
+        }
+    };
+    ElaSpinBox *delaySpinBox = new DelayEditor(subDelayMenu);
     delaySpinBox->setSelfTheme(spinSelfTheme);
     delaySpinBox->getLineEdit()->setObjectName(QStringLiteral("DelaySpinLineEdit"));
     delaySpinBox->setRange(INT_MIN,INT_MAX);
@@ -606,6 +626,17 @@ void PlayerWindow::setTrackPage(OptionMenuPanel *rootPanel)
     QObject::connect(delaySpinBox,&QSpinBox::editingFinished,[delaySpinBox](){
         GlobalObjects::mpvplayer->setSubDelay(delaySpinBox->value());
         GlobalObjects::playlist->setCurrentSubDelay(delaySpinBox->value());
+    });
+    // Read the settled player value only when navigating into the subtitle page.
+    // File-load notifications can precede restoration; show events also fire during editing.
+    auto *pages = static_cast<OptionMenu *>(playSettingPage);
+    QObject::connect(pages, &QStackedWidget::currentChanged, delaySpinBox, [pages, subPanel, delaySpinBox](int){
+        if (pages->currentWidget() != subPanel) return;
+        int error = 0;
+        bool ok = false;
+        const double seconds = GlobalObjects::mpvplayer->getMPVPropertyVariant(QStringLiteral("sub-delay"), error).toDouble(&ok);
+        if (error >= 0 && ok && seconds >= delaySpinBox->minimum() && seconds <= delaySpinBox->maximum() && seconds == int(seconds))
+            delaySpinBox->setValue(int(seconds));
     });
     QObject::connect(GlobalObjects::mpvplayer, &MPVPlayer::subDelayChanged, delaySpinBox, &QSpinBox::setValue);
 
@@ -1410,11 +1441,14 @@ void PlayerWindow::initVolumeSetting()
     volumeSlider->setMaximum(150);
     volumeSlider->setSingleStep(1);
 
-    QObject::connect(volumeSlider, &QSlider::valueChanged, this, [=](int val){
+    // A zero initial value emits no valueChanged. Seed the player even in that case.
+    const auto applyVolume = [this](int val){
         GlobalObjects::mpvplayer->setVolume(val);
         volumeSlider->setToolTip(QString::number(val));
-    });
+    };
     volumeSlider->setValue(GlobalObjects::appSetting->value("Play/Volume", 50).toInt());
+    applyVolume(volumeSlider->value());
+    QObject::connect(volumeSlider, &QSlider::valueChanged, this, applyVolume);
     QObject::connect(GlobalObjects::mpvplayer, &MPVPlayer::volumeChanged, volumeSlider, [=](int value){
         volumeSlider->blockSignals(true);
         volumeSlider->setValue(value);
@@ -1474,7 +1508,7 @@ void PlayerWindow::initLaunchOptionSetting()
         const QStringList posTips = { tr("Rolling"), tr("Top"), tr("Bottom") };
         for (int i = 0; i < DanmuComment::DanmuType::UNKNOW; ++i)
         {
-            QPushButton *posBtn = new QPushButton(posTips[i], container);
+            QPushButton *posBtn = new Islands::ActionKey(Islands::ActionKey::Segment,posTips[i],container);
             posBtn->setCheckable(true);
             if (i == 0) posBtn->setChecked(true);
             posBtn->setObjectName(QStringLiteral("MenuCheckButton"));
@@ -1490,7 +1524,7 @@ void PlayerWindow::initLaunchOptionSetting()
         const QStringList sizeTips = { tr("Normal"), tr("Small"), tr("Large") };
         for (int i = 0; i < 3; ++i)
         {
-            QPushButton *sizeBtn = new QPushButton(sizeTips[i], container);
+            QPushButton *sizeBtn = new Islands::ActionKey(Islands::ActionKey::Segment,sizeTips[i],container);
             sizeBtn->setCheckable(true);
             if (i == 0) sizeBtn->setChecked(true);
             sizeBtn->setObjectName(QStringLiteral("MenuCheckButton"));
@@ -1512,6 +1546,16 @@ QPoint PlayerWindow::getPopupMenuPos(QWidget *ref, QWidget *popup, int topSpace)
     QPoint playerRefCenter = this->mapFromGlobal(refCenter);
     int x = playerRefCenter.x() - popup->width() / 2;
     int y = playerRefCenter.y() - popup->height() - topSpace;
+    if (Islands::active() && popup->parentWidget()) {
+        // Anchor to the actual popup parent; the editor moves left on the second row.
+        auto area=popup->parentWidget();
+        auto center=area->mapFromGlobal(refCenter);
+        const int right=qMax(0,area->width()-popup->width());
+        const int bottom=qMax(0,area->height()-popup->height());
+        const int gap=qMin(10,right/2);
+        return QPoint(qBound(gap,center.x()-popup->width()/2,right-gap),
+                      qBound(0,center.y()-popup->height()-topSpace,bottom));
+    }
     if (x + popup->width() > this->width()) x = this->width() - popup->width() - 10;
     return QPoint(x, y);
 }
@@ -1552,23 +1596,37 @@ QWidget *PlayerWindow::initPlayerLayer(QWidget *parent)
     playInfo = new InfoTips(parent);
     initProgressPreview(parent);
 
-    QWidget *playerLayerContainer = new QWidget(parent);
+    // The embedded native player cannot inherit the main window's backdrop.
+    class HomeLayer final : public QWidget {
+    public:
+        using QWidget::QWidget;
+        QWidget *home = nullptr;
+        void paintEvent(QPaintEvent *event) override {
+            if (!Islands::active() || !home || home->isHidden() || !GlobalObjects::mpvplayer->getCurrentFile().isEmpty()) {
+                QWidget::paintEvent(event);return;
+            }
+            QPainter painter(this);
+            Islands::field(painter,rect(),0,!GlobalObjects::mpvplayer->getEnableEmbeddedWindow());
+        }
+    };
+    auto *playerLayerContainer = new HomeLayer(parent);
 
     // logo, recent list
     playerContent = new PlayerContent(playerLayerContainer);
+    playerLayerContainer->home = playerContent;
     playerContent->raise();
 
     // side panel
     initSidePanel(playerLayerContainer);
 
     // title info
-    playInfoPanel = new QWidget(playerLayerContainer);
+    playInfoPanel = new Islands::Panel(Islands::Plate::Strip, playerLayerContainer);
     playInfoPanel->setObjectName(QStringLiteral("widgetPlayInfo"));
     playInfoPanel->hide();
     initPlayInfo(playInfoPanel);
 
     // control area
-    playControlPanel = new QWidget(playerLayerContainer);
+    playControlPanel = new Islands::Panel(Islands::Plate::Bar, playerLayerContainer);
     playControlPanel->setObjectName(QStringLiteral("widgetPlayControl"));
     playControlPanel->hide();
     playControlPanel->raise();
@@ -1692,8 +1750,9 @@ void PlayerWindow::initProgressPreview(QWidget *parent)
                 previewLabel->resize(pixmap->width(), pixmap->height());
                 previewLabel->setPixmap(*pixmap);
                 timeInfoTip->setMaximumWidth(pixmap->width());
+                if(Islands::active())previewLabel->show();
                 adjustProgressInfoPos();
-                previewLabel->show();
+                if(!Islands::active())previewLabel->show();
             }
         }
         previewTimer.stop();
@@ -1935,9 +1994,9 @@ void PlayerWindow::initSignals()
             previewLabel->setPixmap(*pixmap);
             progressInfo->adjustSize();
             timeInfoTip->setMaximumWidth(pixmap->width());
+            if(Islands::active())previewLabel->show();
             adjustProgressInfoPos();
-            previewLabel->show();
-            //previewLabel->adjustSize();
+            if(!Islands::active())previewLabel->show();
         }
     });
     QObject::connect(GlobalObjects::mpvplayer, &MPVPlayer::stateChanged, this, [](MPVPlayer::PlayState state){
@@ -2074,6 +2133,18 @@ void PlayerWindow::initSignals()
         int cls = cs - cmin * 60;
         QString timeTip(QString("%1:%2").arg(cmin, 2, 10, QChar('0')).arg(cls, 2, 10, QChar('0')));
         if (!desc.isEmpty()) timeTip += "\n" + desc;
+        const bool glass=Islands::active();
+        timeInfoTip->setTextFormat(glass ? Qt::PlainText : Qt::AutoText);
+        timeInfoTip->setAccessibleName(timeTip);
+        if (glass && !desc.isEmpty()) {
+            // Keep the clock intact. The preview may still be pending on first hover.
+            const int limit=qMin(width(),timeInfoTip->maximumWidth()==QWIDGETSIZE_MAX ? 220 : timeInfoTip->maximumWidth());
+            const auto fm=timeInfoTip->fontMetrics();
+            QStringList lines=timeTip.split('\n');
+            for(int i=1;i<lines.size();++i)
+                lines[i]=fm.elidedText(lines.at(i),Qt::ElideRight,qMax(1,limit-30));
+            timeTip=lines.join('\n');
+        }
         timeInfoTip->setText(timeTip);
         timeInfoTip->adjustSize();
         if (previewTimer.isActive()) previewTimer.stop();
@@ -2124,6 +2195,7 @@ void PlayerWindow::initSignals()
     });
 
 
+    if (!volumeSettingPage) initVolumeSetting();
     QObject::connect(mute, &QPushButton::clicked, this, [=](){
         GlobalObjects::mpvplayer->setMute(!GlobalObjects::mpvplayer->getMute());
     });
@@ -2337,6 +2409,55 @@ void PlayerWindow::showMessage(const QString &msg, const QString &type, int time
     }
 }
 
+namespace {
+// Move existing layout items, never reparent a live editor or disturb its input method.
+class TransportRows final : public QVBoxLayout {
+    QWidget *bar, *anchor, *stamp, *edit;
+    QHBoxLayout *keys, *meta;
+    bool split = false;
+    void arrange() {
+        if (!bar->layout()) return;
+        int needed = 16 + 18 + 7*10 + 32; // insets, spacers, button gaps and island clearance
+        for (auto b : bar->findChildren<QPushButton*>(QStringLiteral("PlayControlButton"), Qt::FindDirectChildrenOnly))
+            if (!b->isHidden()) needed += b->sizeHint().width();
+        if (!stamp->isHidden()) needed += stamp->sizeHint().width()+12;
+        if (!edit->isHidden()) needed += qMax(edit->minimumWidth(),edit->minimumSizeHint().width())+30;
+        const int space = bar->contentsRect().marginsRemoved(bar->layout()->contentsMargins()).width();
+        const bool wrap = Islands::active() && (!stamp->isHidden() || !edit->isHidden()) && space < needed;
+        // Keep the classic single row; reclaim gaps only if the clock would be clipped.
+        const bool compact = !Islands::active() && space < needed-32-12;
+        const int spacing = wrap ? 6 : compact ? 5 : 10;
+        if (keys->spacing()!=spacing) keys->setSpacing(spacing);
+        if (split == wrap) return;
+        split = wrap;
+        if (wrap) {
+            meta->addItem(keys->takeAt(keys->indexOf(stamp)));
+            meta->addItem(keys->takeAt(keys->indexOf(edit)));
+            meta->itemAt(0)->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            meta->setStretch(1,1);
+            meta->setContentsMargins(12,6,12,6);
+        } else {
+            meta->itemAt(0)->setAlignment({});
+            keys->insertItem(keys->indexOf(anchor)+1,meta->takeAt(0));
+            keys->insertItem(keys->indexOf(stamp)+2,meta->takeAt(0));
+            meta->setContentsMargins(0,0,0,0);
+        }
+        invalidate(); bar->updateGeometry(); bar->update();
+    }
+    bool eventFilter(QObject *o,QEvent *e) override {
+        if (o==bar && (e->type()==QEvent::Resize || e->type()==QEvent::LayoutRequest || e->type()==QEvent::Show || e->type()==QEvent::StyleChange)) arrange();
+        return false;
+    }
+public:
+    TransportRows(QWidget *panel,QHBoxLayout *buttons,QWidget *muteButton,QWidget *time,QWidget *editor)
+        :bar(panel),anchor(muteButton),stamp(time),edit(editor),keys(buttons),meta(new QHBoxLayout) {
+        setSpacing(0); setContentsMargins(0,0,0,0);
+        meta->setContentsMargins(0,0,0,0); meta->setSpacing(24);
+        addLayout(meta); addLayout(keys); bar->installEventFilter(this);
+    }
+};
+}
+
 QLayout *PlayerWindow::initPlayControl(QWidget *playControlPanel)
 {
     GlobalObjects::iconfont->setPointSize(22);
@@ -2349,21 +2470,21 @@ QLayout *PlayerWindow::initPlayControl(QWidget *playControlPanel)
     normalFont.setPointSizeF(GlobalObjects::fontSize(10));
     timeLabel->setFont(normalFont);
 
-    playPause = new QPushButton(playControlPanel);
+    playPause = new Islands::Transport(Islands::Glyph::Play, playControlPanel);
     playPause->setFont(*GlobalObjects::iconfont);
     playPause->setText(QChar(0xe628));
     playPause->setObjectName(QStringLiteral("PlayControlButton"));
     playPause->setToolTip(tr("Play/Pause(Space)"));
     playPause->setFocusPolicy(Qt::NoFocus);
 
-    prev = new QPushButton(playControlPanel);
+    prev = new Islands::Transport(Islands::Glyph::Previous, playControlPanel);
     prev->setFont(*GlobalObjects::iconfont);
     prev->setText(QChar(0xe78c));
     prev->setToolTip(tr("Prev(PageUp)"));
     prev->setObjectName(QStringLiteral("PlayControlButton"));
     prev->setFocusPolicy(Qt::NoFocus);
 
-    next = new QPushButton(playControlPanel);
+    next = new Islands::Transport(Islands::Glyph::Next, playControlPanel);
     next->setFont(*GlobalObjects::iconfont);
     next->setText(QChar(0xea3b));
     next->setToolTip(tr("Next(PageDown)"));
@@ -2372,14 +2493,14 @@ QLayout *PlayerWindow::initPlayControl(QWidget *playControlPanel)
 
     GlobalObjects::iconfont->setPointSize(20);
 
-    stop = new QPushButton(playControlPanel);
+    stop = new Islands::Transport(Islands::Glyph::Stop, playControlPanel);
     stop->setFont(*GlobalObjects::iconfont);
     stop->setText(QChar(0xea89));
     stop->setToolTip(tr("Stop"));
     stop->setObjectName(QStringLiteral("PlayControlButton"));
     stop->setFocusPolicy(Qt::NoFocus);
 
-    mute = new QPushButton(playControlPanel);
+    mute = new Islands::Transport(Islands::Glyph::Sound, playControlPanel);
     mute->setFont(*GlobalObjects::iconfont);
     mute->setText(QChar(0xe725));
     mute->setToolTip(tr("Mute/Unmute"));
@@ -2389,26 +2510,28 @@ QLayout *PlayerWindow::initPlayControl(QWidget *playControlPanel)
 
     GlobalObjects::iconfont->setPointSize(20);
 
-    setting = new QPushButton(playControlPanel);
+    setting = new Islands::Transport(Islands::Glyph::Gear, playControlPanel);
     setting->setFont(*GlobalObjects::iconfont);
     setting->setText(QChar(0xe625));
     setting->setToolTip(tr("Play Setting"));
     setting->setObjectName(QStringLiteral("PlayControlButton"));
     setting->setFocusPolicy(Qt::NoFocus);
 
-    danmu = new QPushButton(playControlPanel);
+    danmu = new Islands::Transport(Islands::Glyph::Comments, playControlPanel);
     danmu->setFont(*GlobalObjects::iconfont);
     danmu->setText(QChar(0xe619));
     danmu->setToolTip(tr("Danmu Setting"));
     danmu->setObjectName(QStringLiteral("PlayControlButton"));
     danmu->setFocusPolicy(Qt::NoFocus);
 
-    fullscreen = new QPushButton(playControlPanel);
+    fullscreen = new Islands::Transport(Islands::Glyph::Expand, playControlPanel);
     fullscreen->setFont(*GlobalObjects::iconfont);
     fullscreen->setText(QChar(0xe649));
     fullscreen->setToolTip(tr("FullScreen"));
     fullscreen->setObjectName(QStringLiteral("PlayControlButton"));
     fullscreen->setFocusPolicy(Qt::NoFocus);
+    for(auto b:playControlPanel->findChildren<QPushButton*>(QStringLiteral("PlayControlButton"),Qt::FindDirectChildrenOnly))
+        b->setAccessibleName(b==playPause?actPlayPause->text():b->toolTip());
 
 
     launchDanmuEdit = new KLineEdit(playControlPanel);
@@ -2425,11 +2548,12 @@ QLayout *PlayerWindow::initPlayControl(QWidget *playControlPanel)
     launchDanmuEdit->setPalette(palette);
     launchDanmuEdit->installEventFilter(this);
 
-    launchOptionBtn = new QPushButton(launchDanmuEdit);
+    launchOptionBtn = new Islands::Transport(Islands::Glyph::Tune, launchDanmuEdit);
     launchOptionBtn->setObjectName(QStringLiteral("LaunchOptionButton"));
     GlobalObjects::iconfont->setPointSize(12);
     launchOptionBtn->setFont(*GlobalObjects::iconfont);
     launchOptionBtn->setText(QChar(0xea02));
+    launchOptionBtn->setAccessibleName(tr("Launch Danmu")+QStringLiteral(" · ")+tr("Danmu Setting"));
     launchOptionBtn->setCursor(Qt::ArrowCursor);
     launchOptionBtn->setFocusPolicy(Qt::NoFocus);
     QWidgetAction *optionsAction = new QWidgetAction(this);
@@ -2467,7 +2591,7 @@ QLayout *PlayerWindow::initPlayControl(QWidget *playControlPanel)
     buttonHLayout->addWidget(danmu);
     buttonHLayout->addWidget(fullscreen);
 
-    return buttonHLayout;
+    return new TransportRows(playControlPanel,buttonHLayout,mute,timeLabel,launchDanmuEdit);
 }
 
 void PlayerWindow::initPlayInfo(QWidget *playInfoPanel)
@@ -2500,11 +2624,13 @@ void PlayerWindow::initPlayInfo(QWidget *playInfoPanel)
     //infoHLayout->addStretch(1);
     for (int i = 0; i < infoBtnCount; ++i)
     {
-        *infoBtnPtrs[i] = new QPushButton(playInfoPanel);
+        constexpr Islands::Glyph icons[infoBtnCount]{Islands::Glyph::Info, Islands::Glyph::Capture, Islands::Glyph::Mini};
+        *infoBtnPtrs[i] = new Islands::Transport(icons[i], playInfoPanel);
         QPushButton *tb = *infoBtnPtrs[i];
         tb->setFont(*GlobalObjects::iconfont);
         tb->setText(infoButtonTexts[i].first);
         tb->setToolTip(infoButtonTexts[i].second);
+        tb->setAccessibleName(tb->toolTip());
         tb->setObjectName(QStringLiteral("PlayControlButton"));
         tb->setFocusPolicy(Qt::NoFocus);
         infoHLayout->addWidget(tb);
@@ -2556,12 +2682,18 @@ void PlayerWindow::initPlayInfoPage()
     OptionMenu *menu = static_cast<OptionMenu *>(playInfoPage);
 
     OptionMenuPanel *capturePanel = menu->defaultMenuPanel();
-    QVector<QAction *> captureActions = {actScreenshotSrc, actScreenshotAct, actSnippet, actGIF};
-    for (int i = 0; i < captureActions.size(); ++i)
+    using Face=Islands::Glyph;
+    const struct { QAction *action; Face glyph; } entries[]{
+        {actScreenshotSrc,Face::SourceFrame}, {actScreenshotAct,Face::Capture},
+        {actSnippet,Face::Clip}, {actGIF,Face::LoopClip}
+    };
+    for (const auto &entry : entries)
     {
-        QAction *a = captureActions[i];
+        QAction *a = entry.action;
         OptionMenuItem *m = capturePanel->addMenu(a->text());
         m->setMinWidth(160);
+        m->setProperty("islandCaptureGlyph",int(entry.glyph));
+        m->setAccessibleName(a->text());
         QObject::connect(m, &OptionMenuItem::click, this, [=](){
             playInfoPage->hide();
             a->trigger();
@@ -2593,11 +2725,13 @@ void PlayerWindow::initSidePanel(QWidget *parent)
     sideVLayout->addStretch(1);
     for (int i = 0; i < sideBtnCount; ++i)
     {
-        *sideBtnPtrs[i] = new QPushButton(sidePanel);
+        constexpr Islands::Glyph icons[sideBtnCount]{Islands::Glyph::List, Islands::Glyph::Comments, Islands::Glyph::Captions};
+        *sideBtnPtrs[i] = new Islands::Transport(icons[i], sidePanel);
         QPushButton *tb = *sideBtnPtrs[i];
         tb->setFont(*GlobalObjects::iconfont);
         tb->setText(sideButtonTexts[i].first);
         tb->setToolTip(sideButtonTexts[i].second);
+        tb->setAccessibleName(tb->toolTip());
         tb->setObjectName(QStringLiteral("PlaySideButton"));
         tb->setCheckable(true);
         tb->setFocusPolicy(Qt::NoFocus);
@@ -2661,9 +2795,39 @@ void PlayerWindow::switchItem(bool prev, const QString &nullMsg)
 
 void PlayerWindow::adjustProgressInfoPos()
 {
-    //int ty=danmuStatisBar->isHidden()?height()-playControlPanel->height()-progressInfo->height():
-    //                                  height()-playControlPanel->height()-progressInfo->height()-statisBarHeight;
-    int ty = height()-playControlPanel->height()-progressInfo->height()+(danmuStatisBar->isHidden()?20:danmuStatisBar->height()/2);
+    const bool glass=Islands::active();
+    int ty=height()-playControlPanel->height()+(danmuStatisBar->isHidden()?20:danmuStatisBar->height()/2);
+    auto layout=timeInfoTip->parentWidget()->layout();
+    int inset=0;
+    QSize bounds(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
+    bool fit=false;
+    if(glass){
+        QWidget *edge=danmuStatisBar->isVisible()?danmuStatisBar:static_cast<QWidget*>(progress);
+        const int bottom=edge->mapTo(this,QPoint()).y()-6;
+        ty=qMin(ty,bottom);
+        if(!previewLabel->isHidden()){
+            const QSize natural=previewLabel->pixmap().deviceIndependentSize().toSize();
+            if(!natural.isEmpty()){
+                const int room=bottom-(playInfoPanel->isVisible()?playInfoPanel->height():0);
+                const bool compact=room>0 && room<100;
+                bounds=natural.scaled(qMax(1,qMin(natural.width(),width())),qMax(1,room>0?room:bottom),Qt::KeepAspectRatio);
+                fit=bounds!=natural;
+                if(compact && bounds.width()+6+timeInfoTip->sizeHint().width()<=width())inset=bounds.width()+6;
+            }
+        }
+    }
+    if(layout->contentsMargins().left()!=inset)layout->setContentsMargins(inset,0,0,0);
+    if(previewLabel->maximumSize()!=bounds)previewLabel->setMaximumSize(bounds);
+    if(previewLabel->hasScaledContents()!=fit)previewLabel->setScaledContents(fit);
+    const bool changed=progressInfo->testAttribute(Qt::WA_TransparentForMouseEvents)!=glass;
+    if(changed)progressInfo->setAttribute(Qt::WA_TransparentForMouseEvents,glass);
+    if(fit){
+        // StackAll's sizeHint still includes the unscaled source pixmap.
+        progressInfo->layout()->activate();
+        progressInfo->resize(bounds.expandedTo(timeInfoTip->sizeHint()+QSize(inset,0)));
+    }else if(glass || changed)progressInfo->adjustSize();
+    ty-=progressInfo->height();
+    if(glass)ty=qMax(0,ty);
     int nx = progress->curMouseX()-progressInfo->width()/3;
     if(nx+progressInfo->width()>width()) nx = width()-progressInfo->width();
     progressInfo->move(nx<0?0:nx,ty);
@@ -2716,7 +2880,13 @@ void PlayerWindow::mouseMoveEvent(QMouseEvent *event)
     }
     if (GlobalObjects::mpvplayer->getClickBehavior() == 1)return;
     const QPoint pos = event->pos();
-    if (height()-pos.y() < playControlPanel->height() + 40)
+    int reveal=playControlPanel->height()+40;
+    if(Islands::active()) {
+        reveal=qMin(reveal,height()*2/5);
+        if(playControlPanel->isVisible())
+            reveal=qMax(reveal,height()-progress->mapTo(this,QPoint()).y()+2);
+    }
+    if (height()-pos.y() < reveal)
     {
         playControlPanel->show();
         if (!GlobalObjects::mpvplayer->getCurrentFile().isEmpty())
@@ -2855,8 +3025,7 @@ void PlayerWindow::resizeEvent(QResizeEvent *)
     {
         playInfoPage->move(QPoint(width() - playInfoPage->width() - 10, playInfoPanel->height()));
     }
-    playerContent->resize(qMax<int>(width() * 0.7, 580), height());
-    playerContent->move((width()-playerContent->width())/2,(height()-playerContent->height())/2);
+    static_cast<PlayerContent *>(playerContent)->fitHome(size());
     int y = height() - 20 - (miniModeOn? miniProgress->height() : playControlPanel->height());
     static_cast<InfoTips *>(playInfo)->setBottom(y);
     static_cast<InfoTips *>(playInfo)->updatePosition();
@@ -2872,6 +3041,7 @@ void PlayerWindow::leaveEvent(QEvent *)
         if (!launchDanmuEdit->hasFocus())
         {
             QTimer::singleShot(500, this, [this](){
+                if(Islands::active() && (underMouse() || !autoHideControlPanel || launchDanmuEdit->hasFocus()))return;
                 this->playControlPanel->hide();
                 this->playInfoPanel->hide();
                 if (!GlobalObjects::mpvplayer->getCurrentFile().isEmpty()) this->sidePanel->hide();
@@ -2902,9 +3072,8 @@ bool PlayerWindow::eventFilter(QObject *watched, QEvent *event)
         }
         return false;
     }
-    if (watched == mute)
+    if (watched == mute && volumeSettingPage)
     {
-        if (!volumeSettingPage) initVolumeSetting();
         if (event->type() == QEvent::Enter)
         {
             volumeSettingPage->show();
@@ -3285,6 +3454,7 @@ PlayerContent::PlayerContent(QWidget *parent):QWidget(parent)
     setObjectName(QStringLiteral("PlayerContent"));
 
     logo = new QLabel(this);
+    logo->setObjectName(QStringLiteral("IslandsHomeMark"));
     GlobalObjects::iconfont->setPointSize(96);
     logo->setFont(*GlobalObjects::iconfont);
     logo->setText(QChar(0xe654));
@@ -3292,11 +3462,11 @@ PlayerContent::PlayerContent(QWidget *parent):QWidget(parent)
 
     const int btnMinWidth = 200;
     QFont btnFont{GlobalObjects::normalFont, 12};
-    QPushButton *openFileBtn = new QPushButton(tr("Open File"), this);
+    openFileBtn = new Islands::ActionKey(Islands::ActionKey::File,tr("Open File"),this);
     openFileBtn->setObjectName(QStringLiteral("PlayerContentButton"));
     openFileBtn->setMinimumWidth(btnMinWidth);
     openFileBtn->setFont(btnFont);
-    QPushButton *openUrlBtn = new QPushButton(tr("Open URL"), this);
+    openUrlBtn = new Islands::ActionKey(Islands::ActionKey::Url,tr("Open URL"),this);
     openUrlBtn->setObjectName(QStringLiteral("PlayerContentButton"));
     openUrlBtn->setMinimumWidth(btnMinWidth);
     openUrlBtn->setFont(btnFont);
@@ -3304,7 +3474,7 @@ PlayerContent::PlayerContent(QWidget *parent):QWidget(parent)
     btnHLayout->setContentsMargins(0, 0, 0, 0);
     btnHLayout->addStretch(1);
     btnHLayout->addWidget(openFileBtn);
-    btnHLayout->addSpacing(64);
+    btnHLayout->addSpacerItem(actionGap=new QSpacerItem(64,0,QSizePolicy::Fixed,QSizePolicy::Minimum));
     btnHLayout->addWidget(openUrlBtn);
     btnHLayout->addStretch(1);
 
@@ -3328,9 +3498,9 @@ PlayerContent::PlayerContent(QWidget *parent):QWidget(parent)
     QVBoxLayout *pcVLayout = new QVBoxLayout(this);
     pcVLayout->addStretch(1);
     pcVLayout->addWidget(logo);
-    pcVLayout->addSpacing(40);
+    pcVLayout->addSpacerItem(logoGap=new QSpacerItem(0,40,QSizePolicy::Minimum,QSizePolicy::Fixed));
     pcVLayout->addLayout(btnHLayout);
-    pcVLayout->addSpacing(30);
+    pcVLayout->addSpacerItem(historyGap=new QSpacerItem(0,30,QSizePolicy::Minimum,QSizePolicy::Fixed));
     pcVLayout->addWidget(recentTip);
     pcVLayout->addWidget(recentItemsContainer);
     pcVLayout->addStretch(1);
@@ -3360,6 +3530,37 @@ PlayerContent::PlayerContent(QWidget *parent):QWidget(parent)
         recentItemsContainer->setVisible(!recent.empty() && GlobalObjects::mpvplayer->getShowRecent());
     });
 
+}
+
+void PlayerContent::fitHome(const QSize &area)
+{
+    const bool glass=Islands::active();
+    const int limit=qMax(int(area.width()*.7),580);
+    if (!historyGap) return;
+    // The side strip stays interactive on the idle screen, even after EOF.
+    auto rail=glass && parentWidget() ? parentWidget()->findChild<QWidget*>(QStringLiteral("widgetPlayerSidePanel"),Qt::FindDirectChildrenOnly) : nullptr;
+    const int available=qMax(0,area.width()-(rail?rail->width():0));
+    const int span=glass?qMin(available,limit):limit;
+    auto column=layout();
+    const bool tight=glass && area.height()<420;
+    const int gap=glass?qBound(8,span-448,64):64;
+    const int buttonWidth=glass?qBound(88,(span-gap-42)/2,200):200;
+    for (auto b:{openFileBtn,openUrlBtn}) b->setMinimumWidth(buttonWidth);
+    actionGap->changeSize(gap,0,QSizePolicy::Fixed,QSizePolicy::Minimum);
+    if (auto row=qobject_cast<QHBoxLayout*>(column->findChild<QHBoxLayout*>(QString(),Qt::FindDirectChildrenOnly))) row->invalidate();
+    logoGap->changeSize(0,tight?4:40,QSizePolicy::Minimum,QSizePolicy::Fixed);
+    historyGap->changeSize(0,tight?6:30,QSizePolicy::Minimum,QSizePolicy::Fixed);
+    column->setSpacing(tight?2:-1);
+    column->invalidate();
+    resize(span,area.height());
+    const int center=(area.width()-width())/2;
+    move(glass?qMax(0,qMin(center,available-width())):center,(area.height()-height())/2);
+}
+
+void PlayerContent::changeEvent(QEvent *e)
+{
+    QWidget::changeEvent(e);
+    if (e->type()==QEvent::StyleChange && layout() && parentWidget()) fitHome(parentWidget()->size());
 }
 
 void PlayerContent::refreshItems()
@@ -3415,6 +3616,43 @@ void PlayerContent::openUrl()
     }
 }
 
+namespace {
+class RecentText final : public QLabel {
+public:
+    using QLabel::QLabel;
+    QSize minimumSizeHint() const override {
+        if (!Islands::active()) return QLabel::minimumSizeHint();
+        return {0,fontMetrics().height()*(text().contains('\n')?2:1)};
+    }
+    QSize sizeHint() const override {
+        return Islands::active()?minimumSizeHint():QLabel::sizeHint();
+    }
+    void paintEvent(QPaintEvent *e) override {
+        if (!Islands::active()) { QLabel::paintEvent(e); return; }
+        QPainter p(this); p.setPen(palette().color(foregroundRole()));
+        const auto fm=fontMetrics();
+        const auto lines=text().split('\n');
+        QRect row=contentsRect(); row.setHeight(fm.height());
+        for (int i=0;i<qMin(2,int(lines.size()));++i) {
+            p.drawText(row,Qt::AlignLeading|Qt::AlignVCenter|Qt::TextSingleLine,fm.elidedText(lines[i],Qt::ElideRight,row.width()));
+            row.translate(0,fm.height());
+        }
+    }
+};
+}
+void RecentItem::fitCover()
+{
+    if (!coverLabel) return;
+    const int w=Islands::active()?qBound(0,width()-146,128):128;
+    coverLabel->setVisible(w>=48);
+    if (w>=48) coverLabel->setFixedSize(w,qRound(w*9./16));
+}
+void RecentItem::resizeEvent(QResizeEvent *e) { QWidget::resizeEvent(e); fitCover(); }
+void RecentItem::changeEvent(QEvent *e) {
+    QWidget::changeEvent(e);
+    if (e->type()==QEvent::StyleChange) fitCover();
+}
+
 RecentItem::RecentItem(QWidget *parent):QWidget(parent)
 {
     setMinimumHeight(96);
@@ -3423,15 +3661,15 @@ RecentItem::RecentItem(QWidget *parent):QWidget(parent)
     coverLabel->setFixedSize(128, 72);
     coverLabel->setScaledContents(true);
 
-    titleLabel = new QLabel(this);
+    titleLabel = new RecentText(this);
     QFont recentFont(GlobalObjects::normalFont);
     recentFont.setPointSizeF(GlobalObjects::fontSize(9));
     titleLabel->setFont(recentFont);
-    timeLabel = new QLabel(this);
+    timeLabel = new RecentText(this);
     timeLabel->setFont(recentFont);
     titleLabel->setObjectName(QStringLiteral("RecentItemLabel"));
     timeLabel->setObjectName(QStringLiteral("RecentItemTimeLabel"));
-    deleteItem = new QPushButton(this);
+    deleteItem = new Islands::Transport(Islands::Glyph::Close,this);
     deleteItem->setObjectName(QStringLiteral("RecentItemDeleteButton"));
     QObject::connect(deleteItem, &QPushButton::clicked, this, [this](){
         GlobalObjects::playlist->removeRecentItem(path);
@@ -3465,6 +3703,8 @@ void RecentItem::setData(const RecentlyPlayedItem &item)
     path = item.path;
     titleLabel->setText(item.title);
     titleLabel->setToolTip(item.title);
+    titleLabel->setAccessibleName(item.title);
+    deleteItem->setAccessibleName(tr("Remove from history")+QStringLiteral(": ")+item.title);
     titleLabel->adjustSize();
     if (item.playTimeState == PlayListItem::PlayState::FINISH)
     {
@@ -3489,6 +3729,7 @@ void RecentItem::setData(const RecentlyPlayedItem &item)
     {
         timeLabel->setText("");
     }
+    timeLabel->setToolTip(timeLabel->text());
     timeLabel->adjustSize();
     if (item.stopFrame.isNull())
     {

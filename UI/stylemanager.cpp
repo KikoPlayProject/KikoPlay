@@ -1,4 +1,5 @@
 #include "stylemanager.h"
+#include "islands.h"
 #include <QFile>
 #include <QApplication>
 #include <QVariant>
@@ -12,6 +13,7 @@
 
 StyleManager::StyleManager():QObject()
 {
+    Islands::init();
     qss = loadQSS(":/res/style.qss");
 
     useThemeColor = GlobalObjects::appSetting->value(SETTING_KEY_STYLE_USE_THEMECOLOR, false).toBool();
@@ -32,7 +34,7 @@ void StyleManager::initStyle(bool hasBackground)
     {
         setColorHash();
     }
-    qApp->setStyleSheet(setQSS(qss));
+    qApp->setStyleSheet(Islands::sheet(setQSS(qss)));
 }
 
 void StyleManager::setThemeColor(const QColor &color)
@@ -50,7 +52,7 @@ void StyleManager::setThemeColor(const QColor &color)
         useThemeColor = false;
     }
     setCondVariable("useThemeColor", useThemeColor, false);
-    qApp->setStyleSheet(setQSS(qss));
+    qApp->setStyleSheet(Islands::sheet(setQSS(qss)));
     updateAppFont();
     GlobalObjects::appSetting->setValue(SETTING_KEY_STYLE_USE_THEMECOLOR, useThemeColor);
 }
@@ -61,7 +63,7 @@ void StyleManager::setCondVariable(const QString &name, bool val, bool refresh)
     condHash[name] = val;
     emit condVariableChanged(name, val);
     if (!refresh) return;
-    qApp->setStyleSheet(setQSS(qss));
+    qApp->setStyleSheet(Islands::sheet(setQSS(qss)));
     updateAppFont();
 }
 

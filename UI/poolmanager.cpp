@@ -1,4 +1,5 @@
 #include "poolmanager.h"
+#include "UI/islands.h"
 #include <QTreeView>
 #include <QHeaderView>
 #include <QPushButton>
@@ -7,6 +8,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QStackedLayout>
+#include <QTimer>
 #include <QLabel>
 #include <QAction>
 #include <QSortFilterProxyModel>
@@ -463,10 +465,12 @@ PoolManager::PoolManager(QWidget *parent) : CFramelessDialog(tr("Danmu Pool Mana
 
     QWidget *setDelayPage = new QWidget(this);
     QHBoxLayout *delayHLayout = new QHBoxLayout(setDelayPage);
-    setDelayPage->setContentsMargins(0, 0, 0, 0);
+    delayHLayout->setContentsMargins(0, 0, 0, 0);
     QLabel *setDelayTipLabel = new QLabel(tr("Check the items to set delay(s)"), setDelayPage);
     ElaSpinBox *delaySpin = new ElaSpinBox(setDelayPage);
     delaySpin->setRange(INT_MIN, INT_MAX);
+    delaySpin->setAccessibleName(setDelayTipLabel->text());
+    setDelayTipLabel->setBuddy(delaySpin);
     KPushButton *delayConfirm = new KPushButton(tr("Set"), setDelayPage);
     delayHLayout->addWidget(setDelayTipLabel);
     delayHLayout->addStretch(1);
@@ -532,10 +536,23 @@ PoolManager::PoolManager(QWidget *parent) : CFramelessDialog(tr("Danmu Pool Mana
         setDelay->setEnabled(enable);
     };
 
+    const QList<KPushButton *> entries = {exportPool, deletePool, updatePool, setDelay};
+    auto enter = [=](int page) {
+        auto target = static_cast<QHBoxLayout *>(funcStackLayout->widget(page)->layout());
+        if (auto previous = cancel->parentWidget()->layout()) previous->removeWidget(cancel);
+        target->addWidget(cancel);
+        funcStackLayout->setCurrentIndex(page);
+        managerModel->setCheckable(true);
+        cancel->show();
+        cancel->setFocus(Qt::OtherFocusReason);
+    };
     QObject::connect(cancel, &KPushButton::clicked, this, [=](){
         if (takeCancel) return;
+        auto entry = entries.value(funcStackLayout->currentIndex() - 1);
+        cancel->hide();
         funcStackLayout->setCurrentIndex(0);
         managerModel->setCheckable(false);
+        if (entry) entry->setFocus(Qt::OtherFocusReason);
     });
     QObject::connect(importKdFile, &KPushButton::clicked, this, [=](){
         QStringList files = QFileDialog::getOpenFileNames(this,tr("Select KikoPlay Danmu Pool File"),"","KikoPlay Danmu Pool File(*.kd)");
@@ -554,12 +571,8 @@ PoolManager::PoolManager(QWidget *parent) : CFramelessDialog(tr("Danmu Pool Mana
         importKdFile->setText(tr("Import"));
         setControlEnable(true);
     });
-    QObject::connect(exportPool, &KPushButton::clicked, this, [=](){
-        exportHLayout->addWidget(cancel);
-        cancel->show();
-        funcStackLayout->setCurrentIndex(1);
-        managerModel->setCheckable(true);
-    });
+    for (int i = 0; i < entries.size(); ++i)
+        QObject::connect(entries[i], &KPushButton::clicked, this, [enter,i](){ enter(i+1); });
     QObject::connect(addDanmuPool, &KPushButton::clicked, this, [=](){
         AddPool addPool(this);
         if(QDialog::Accepted==addPool.exec())
@@ -569,24 +582,7 @@ PoolManager::PoolManager(QWidget *parent) : CFramelessDialog(tr("Danmu Pool Mana
             managerModel->addPoolNode(addPool.anime, ep, pid);
         }
     });
-    QObject::connect(deletePool, &KPushButton::clicked, this, [=](){
-        deleteHLayout->addWidget(cancel);
-        cancel->show();
-        funcStackLayout->setCurrentIndex(2);
-        managerModel->setCheckable(true);
-    });
-    QObject::connect(updatePool, &KPushButton::clicked, this, [=](){
-        updateHLayout->addWidget(cancel);
-        cancel->show();
-        funcStackLayout->setCurrentIndex(3);
-        managerModel->setCheckable(true);
-    }); 
-    QObject::connect(setDelay, &KPushButton::clicked, this, [=](){
-        delayHLayout->addWidget(cancel);
-        cancel->show();
-        funcStackLayout->setCurrentIndex(4);
-        managerModel->setCheckable(true);
-    });
+
 
     QGridLayout *managerGLayout=new QGridLayout(this);
     auto margins = managerGLayout->contentsMargins();
@@ -613,7 +609,17 @@ PoolManager::PoolManager(QWidget *parent) : CFramelessDialog(tr("Danmu Pool Mana
         GlobalObjects::appSetting->setValue("HeaderViewState/PoolManagerView", poolView->header()->saveState());
     });
 
-    QTimer::singleShot(0,[this,managerModel,importKdFile,addDanmuPool](){
+    if (headerState.isNull() && Islands::active()) {
+        QTimer::singleShot(0, poolView, [poolView, poolHeader]{
+            const int available = poolView->viewport()->width() - 50 - 120;
+            if (available >= 300 && available < 500) {
+                const int title = available * 52 / 100;
+                poolHeader->resizeSection(0, title);
+                poolHeader->resizeSection(1, available - title);
+            }
+        });
+    }
+    QTimer::singleShot(0,this,[this,managerModel,importKdFile,addDanmuPool](){
         this->showBusyState(true);
         importKdFile->setEnabled(false);
         addDanmuPool->setEnabled(false);

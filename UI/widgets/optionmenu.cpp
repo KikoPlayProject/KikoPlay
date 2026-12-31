@@ -1,4 +1,5 @@
 #include "optionmenu.h"
+#include "UI/islands.h"
 #include "globalobjects.h"
 #include <QVBoxLayout>
 #include <QEvent>
@@ -243,7 +244,7 @@ OptionMenuItem::OptionMenuItem(OptionMenu *menu, OptionMenuPanel *panel) : QWidg
 QSize OptionMenuItem::sizeHint() const
 {
     int minWidth = _contentMarginLeft + _contentMarginRight;
-    if (_checkAble) minWidth += _iconWidth;
+    if (_checkAble || (Islands::active() && property("islandCaptureGlyph").isValid())) minWidth += _iconWidth;
     if (_subMenuPanel && _showSubIndicator) minWidth += _iconWidth;
     if (!_text.isEmpty())
     {
@@ -255,12 +256,14 @@ QSize OptionMenuItem::sizeHint() const
 
 void OptionMenuItem::setText(const QString &text)
 {
+    if (accessibleName().isEmpty() || accessibleName() == _text) setAccessibleName(text);
     _text = text;
     update();
 }
 
 void OptionMenuItem::setInfoText(const QString &text)
 {
+    if (accessibleDescription().isEmpty() || accessibleDescription()==_infoText) setAccessibleDescription(text);
     _infoText = text;
     update();
 }
@@ -333,6 +336,17 @@ void OptionMenuItem::switchTo()
 
 bool OptionMenuItem::event(QEvent *event)
 {
+    // Paint feedback only: keep the existing release dispatch and hit rectangle.
+    const auto t=event->type();
+    if (t==QEvent::MouseButtonPress || t==QEvent::MouseButtonRelease || t==QEvent::UngrabMouse ||
+        t==QEvent::Hide || t==QEvent::Leave || t==QEvent::EnabledChange || t==QEvent::WindowDeactivate) {
+        const bool down=t==QEvent::MouseButtonPress && _selectAble && isEnabled() && Islands::active() &&
+                        static_cast<QMouseEvent*>(event)->button()==Qt::LeftButton;
+        if (property("islandRowDown").toBool()!=down) {
+            setProperty("islandRowDown",down);
+            update();
+        }
+    }
     switch (event->type()) {
     case QEvent::MouseButtonRelease:
     {
@@ -377,8 +391,17 @@ void OptionMenuItem::paintEvent(QPaintEvent *event)
     {
         painter.setBrush(Qt::transparent);
     }
-    painter.drawRect(paintRect);
-    painter.setPen(QColor(210, 210, 210));
+    const bool down=Islands::active() && isEnabled() && _selectAble && property("islandRowDown").toBool();
+    if (Islands::active()) {
+        if (down)
+            Islands::keycap(painter,QRectF(paintRect).adjusted(3,1,-3,-1),true,true,true,_isChecking,hasFocus());
+        else if (underMouse() && _selectAble && isEnabled())
+            Islands::glass(painter, QRectF(paintRect).adjusted(3,0,-3,0), Islands::Plate::Selected,0,hasFocus());
+        painter.setPen(!isEnabled()?QColor(154,168,195):_isChecking?Islands::accent():QColor(239,245,255));
+    } else {
+        painter.drawRect(paintRect);
+        painter.setPen(QColor(210, 210, 210));
+    }
 
     if (_isChecking)
     {
@@ -389,7 +412,10 @@ void OptionMenuItem::paintEvent(QPaintEvent *event)
         QFont iconFont = QFont("ElaAwesome");
         iconFont.setPointSize(12);
         painter.setFont(iconFont);
-        painter.drawText(checkRect, Qt::AlignCenter, QChar((unsigned short)ElaIconType::Check));
+        if(Islands::active()){
+            QRectF mark(0,0,18,18);mark.moveCenter(QRectF(checkRect).center());
+            Islands::glyph(painter,mark,Islands::Glyph::Check,painter.pen().color());
+        }else painter.drawText(checkRect, Qt::AlignCenter, QChar((unsigned short)ElaIconType::Check));
         painter.restore();
     }
 
@@ -400,6 +426,15 @@ void OptionMenuItem::paintEvent(QPaintEvent *event)
         int right = textRect.right() - (_textCenter ? _contentMarginLeft : _contentMarginRight);
         if (!_infoText.isEmpty()) right -= _maxInfoTextWidth;
         if (_checkAble) left += _iconWidth;
+        if (Islands::active()) {
+            const auto face=property("islandCaptureGlyph");
+            if(face.isValid()) {
+                QRectF cap(left-5,(height()-26)*.5,26,26);
+                Islands::keycap(painter,cap,isEnabled(),underMouse(),down,false,hasFocus());
+                Islands::glyph(painter,cap.adjusted(4,4,-4,-4).translated(0,down?1:0),static_cast<Islands::Glyph>(face.toInt()),isEnabled()?Islands::accent():QColor(151,166,194));
+                left+=_iconWidth;
+            }
+        }
         if (_subMenuPanel && _showSubIndicator) right -= _iconWidth;
         textRect.setLeft(left);
         textRect.setRight(right);
@@ -417,7 +452,14 @@ void OptionMenuItem::paintEvent(QPaintEvent *event)
         QRect infoTextRect = paintRect;
         int right = infoTextRect.right() - _contentMarginRight;
         if (_subMenuPanel && _showSubIndicator) right -= _iconWidth;
-        infoTextRect.setLeft(right - _maxInfoTextWidth);
+        // Reuse spare space on short labels without changing the row or arrow hit box.
+        int infoWidth = _maxInfoTextWidth;
+        if (Islands::active() && !_textCenter && !_menuHLayout) {
+            const int icons = (_checkAble || property("islandCaptureGlyph").isValid()) ? _iconWidth : 0;
+            const int labelEnd = _contentMarginLeft + icons + qMin(_maxTextWidth, painter.fontMetrics().horizontalAdvance(_text));
+            infoWidth = qMax(infoWidth, right - labelEnd - 10);
+        }
+        infoTextRect.setLeft(right - infoWidth);
         infoTextRect.setRight(right);
 
         painter.save();
@@ -425,9 +467,9 @@ void OptionMenuItem::paintEvent(QPaintEvent *event)
         infoFont.setPointSizeF(GlobalObjects::fontSize(10));
         painter.setFont(infoFont);
         QString drawText = _infoText;
-        if (painter.fontMetrics().horizontalAdvance(drawText) > _maxInfoTextWidth)
+        if (painter.fontMetrics().horizontalAdvance(drawText) > infoWidth)
         {
-            drawText = painter.fontMetrics().elidedText(_infoText, Qt::ElideRight, _maxInfoTextWidth);
+            drawText = painter.fontMetrics().elidedText(_infoText, Qt::ElideRight, infoWidth);
         }
         painter.drawText(infoTextRect, Qt::AlignRight | Qt::AlignVCenter, drawText);
         painter.restore();
@@ -442,7 +484,12 @@ void OptionMenuItem::paintEvent(QPaintEvent *event)
         QFont iconFont = QFont("ElaAwesome");
         iconFont.setPointSize(18);
         painter.setFont(iconFont);
-        painter.drawText(indicatorRect, Qt::AlignCenter, QChar((unsigned short)ElaIconType::AngleRight));
+        if(Islands::active()){
+            QRectF key(0,0,25,25);key.moveCenter(QRectF(indicatorRect).center());
+            Islands::keycap(painter,key,isEnabled(),underMouse(),down,_isChecking,hasFocus());
+            if (down) key.translate(0,1);
+            Islands::glyph(painter,key.adjusted(4,4,-4,-4),Islands::Glyph::Chevron,isEnabled()?Islands::accent():QColor(149,163,190));
+        }else painter.drawText(indicatorRect, Qt::AlignCenter, QChar((unsigned short)ElaIconType::AngleRight));
         painter.restore();
     }
 
@@ -456,7 +503,20 @@ TitleMenuItem::TitleMenuItem(OptionMenu *menu, OptionMenuPanel *panel) : OptionM
     _menuHLayout->setContentsMargins(_contentMarginLeft/2, 0, _contentMarginRight, 0);
     _contentMarginLeft += _iconWidth;
 
-    ElaIconButton *backBtn = new ElaIconButton(ElaIconType::AngleLeft, 24, 32, 32, this);
+    class BackKey final : public ElaIconButton {
+    public:
+        using ElaIconButton::ElaIconButton;
+    protected:
+        void paintEvent(QPaintEvent *event) override {
+            if(!Islands::active()){ElaIconButton::paintEvent(event);return;}
+            QPainter p(this);
+            p.translate(QRectF(rect()).center());p.rotate(180);
+            Islands::keycap(p,QRectF(-12.5,-12.5,25,25),isEnabled(),underMouse(),isDown(),false,hasFocus());
+            Islands::glyph(p,QRectF(-8.5,-8.5,17,17),Islands::Glyph::Chevron,isEnabled()?Islands::accent():QColor(149,163,190));
+        }
+    };
+    ElaIconButton *backBtn = new BackKey(ElaIconType::AngleLeft, 24, 32, 32, this);
+    backBtn->setAccessibleName(tr("Back"));
     backBtn->setLightHoverColor(Qt::transparent);
     backBtn->setDarkHoverColor(Qt::transparent);
     backBtn->setLightIconColor(QColor(210, 210, 210));

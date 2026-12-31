@@ -1,4 +1,5 @@
 #include "danmuview.h"
+#include "UI/islands.h"
 #include <QTreeView>
 #include <QLabel>
 #include <QLineEdit>
@@ -24,25 +25,111 @@ namespace
 {
 using CommentModel = DanmuViewModel<DanmuComment *>;
 
+// Keep saturated or dark source colours in the swatch, not in illegible text.
+QColor commentInk(QColor source)
+{
+    if (!Islands::active()) return source;
+    return source.red() >= 186 && source.green() >= 208 && source.blue() >= 190
+        ? source : QColor(235, 244, 255);
+}
+
+class CommentDetail final : public QLabel
+{
+    QString value;
+    QColor original;
+    bool islands = false;
+    void renderValue() {
+        islands = Islands::active();
+        setText(QStringLiteral("<span style='color:%1'>%2</span>").arg(commentInk(original).name(), value));
+    }
+public:
+    using QLabel::QLabel;
+    void display(const QString &text, QColor color) {
+        original = color;
+        value = text.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+        setToolTip(QStringLiteral("<qt>%1</qt>").arg(value));
+        renderValue();
+    }
+protected:
+    void changeEvent(QEvent *event) override {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::StyleChange && original.isValid() && islands != Islands::active()) renderValue();
+    }
+};
+
+class FieldButton final : public QToolButton
+{
+public:
+    using QToolButton::QToolButton;
+protected:
+    void paintEvent(QPaintEvent *event) override {
+        if (!Islands::active()) return QToolButton::paintEvent(event);
+        QPainter p(this);
+        const bool open = menu() && menu()->isVisible();
+        Islands::keycap(p, QRectF(rect()).adjusted(1.5,1.5,-1.5,-1.5), isEnabled(), underMouse(), isDown(), open, hasFocus());
+        const QColor ink = isEnabled() ? QColor(232,246,255) : QColor(157,173,198);
+        p.setPen(ink);
+        const QRect label = rect().adjusted(8,0,-22,0);
+        p.drawText(label, Qt::AlignCenter | Qt::TextSingleLine, fontMetrics().elidedText(text(), Qt::ElideRight, qMax(0,label.width())));
+        p.translate(width()-13.,height()*.5);
+        p.rotate(open ? -90 : 90);
+        Islands::glyph(p, QRectF(-7,-7,14,14), Islands::Glyph::Chevron, isEnabled()?Islands::accent():ink);
+    }
+};
+
 class DanmuViewDelegate : public QStyledItemDelegate
 {
 public:
     explicit DanmuViewDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        // Uniform rows must not inherit line breaks from the first comment.
+        if (Islands::active()) size.setHeight(option.fontMetrics.height() + 14);
+        return size;
+    }
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
     {
         QStyleOptionViewItem opt(option);
         initStyleOption(&opt, index);
-        // The comment keeps its original color, even while the row is selected.
+        // Keep the source colour in the swatch, including on selected rows.
         const QColor foreground = index.column() == CommentModel::TEXT
                 ? index.data(Qt::ForegroundRole).value<QColor>() : QColor(180, 188, 196);
-        opt.palette.setColor(QPalette::Text, foreground);
-        opt.palette.setColor(QPalette::HighlightedText, foreground);
+        const bool content = Islands::active() && index.column() == CommentModel::TEXT;
+        const QColor ink = Islands::active() && !content ? QColor(213,228,250) : commentInk(foreground);
+        opt.palette.setColor(QPalette::Text, ink);
+        opt.palette.setColor(QPalette::HighlightedText, ink);
         const QString text = opt.text;
-        if (index.column() == CommentModel::TYPE) opt.text.clear();
+        const bool date = Islands::active() && index.column() == CommentModel::DATETIME;
+        if (content || date || index.column() == CommentModel::TYPE) opt.text.clear();
         const QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
         style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
 
+        if (date) {
+            painter->save();
+            painter->setClipRect(option.rect, Qt::IntersectClip);
+            painter->setFont(opt.font);
+            painter->setPen(ink);
+            const auto r = option.rect.adjusted(4,0,-4,0);
+            painter->drawText(r, Qt::AlignCenter, opt.fontMetrics.elidedText(text, Qt::ElideRight, qMax(0,r.width())));
+            painter->restore();
+            return;
+        }
+        if (content) {
+            painter->save();
+            painter->setClipRect(option.rect, Qt::IntersectClip);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setBrush(foreground);
+            painter->setPen(QPen(QColor(210,228,250),1));
+            painter->drawEllipse(QPointF(option.rect.left()+11,option.rect.center().y()),4.,4.);
+            painter->setFont(opt.font);
+            painter->setPen(ink);
+            const QRect r = option.rect.adjusted(22,0,-7,0);
+            painter->drawText(r, Qt::AlignVCenter | Qt::AlignLeft | Qt::TextSingleLine, opt.fontMetrics.elidedText(text,Qt::ElideRight,qMax(0,r.width())));
+            painter->restore();
+            return;
+        }
         if (index.column() != CommentModel::TYPE || text.isEmpty()) return;
         painter->save();
         painter->setClipRect(option.rect);
@@ -54,8 +141,13 @@ public:
             auto *styleManager = StyleManager::getStyleManager();
             badgeColor = styleManager->enableThemeColor() ? styleManager->curThemeColor().lighter(135) : QColor(113, 195, 235);
         }
+        if (Islands::active()) {
+            const int kind = index.data(CommentModel::TypeRole).toInt();
+            badgeColor = kind == DanmuComment::Top ? QColor(255,222,202) : kind == DanmuComment::Bottom ? QColor(229,218,255) : QColor(196,241,255);
+        }
         QColor background = badgeColor;
         background.setAlpha(24);
+        if (Islands::active()) background = QColor(18,32,58,198);
         const int width = qMin(opt.fontMetrics.horizontalAdvance(text) + 14, qMax(0, option.rect.width() - 12));
         QRect badgeRect(0, 0, width, opt.fontMetrics.height() + 6);
         badgeRect.moveCenter(option.rect.center());
@@ -240,7 +332,8 @@ void DanmuView::initView()
     QVBoxLayout *detailLayout = new QVBoxLayout(detailPanel);
     detailLayout->setContentsMargins(12, 9, 12, 9);
     detailLayout->setSpacing(5);
-    detailLabel = new QLabel(detailPanel);
+    detailLabel = new CommentDetail(detailPanel);
+    detailLabel->setTextFormat(Qt::RichText);
     detailLabel->setWordWrap(true);
     detailLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     detailLabel->setMaximumHeight(detailLabel->fontMetrics().lineSpacing() * 3);
@@ -326,8 +419,7 @@ void DanmuView::updateDetails()
     detailPanel->setVisible(rows.size() == 1);
     if (rows.size() != 1) return;
     const QModelIndex index = rows.first();
-    detailLabel->setText(QStringLiteral("<font style='color: %1'>%2</font>").arg(index.data(Qt::ForegroundRole).value<QColor>().name(), index.data(Qt::ToolTipRole).toString()));
-    detailLabel->setToolTip(index.data(Qt::ToolTipRole).toString());
+    static_cast<CommentDetail *>(detailLabel)->display(index.data(Qt::ToolTipRole).toString(), index.data(Qt::ForegroundRole).value<QColor>());
     detailMetaLabel->setText(QStringLiteral("%1  ·  %2  ·  %3  ·  %4")
         .arg(index.sibling(index.row(), CommentModel::TIME).data(Qt::ToolTipRole).toString(),
              index.sibling(index.row(), CommentModel::TYPE).data(Qt::ToolTipRole).toString(),
@@ -377,7 +469,9 @@ DanmuFilterBox::DanmuFilterBox(QWidget *parent): KLineEdit(parent)
         emit filterChanged(filterTypeGroup->checkedAction()->data().toInt(),text);
     });
 
-    optionsButton = new QToolButton(this);
+    optionsButton = new FieldButton(this);
+    connect(menu, &QMenu::aboutToShow, optionsButton, [this]{ optionsButton->update(); });
+    connect(menu, &QMenu::aboutToHide, optionsButton, [this]{ optionsButton->update(); });
     optionsButton->setCursor(Qt::ArrowCursor);
 
     optionsButton->setFocusPolicy(Qt::StrongFocus);
