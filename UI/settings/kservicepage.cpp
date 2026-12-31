@@ -16,6 +16,8 @@
 #include "Service/klogin.h"
 #include "Service/kregister.h"
 #include "Service/kservice.h"
+#include "UI/islands.h"
+#include "UI/widgets/component/ktreeviewitemdelegate.h"
 #endif
 
 
@@ -216,6 +218,15 @@ KLibraryOrderDialog::KLibraryOrderDialog(QWidget *parent) : CFramelessDialog(tr(
     QLabel *tipLabel = new QLabel(tr("When multiple data sources are obtained from KService, set the download priority:\n(Drag to change the order)"), this);
     sourecOrderView = new QListWidget(this);
     sourecOrderView->setObjectName(QStringLiteral("SourceOrderView"));
+    class OrderDelegate final : public KTreeviewItemDelegate {
+    public:
+        using KTreeviewItemDelegate::KTreeviewItemDelegate;
+        void paint(QPainter *p, const QStyleOptionViewItem &opt, const QModelIndex &idx) const override {
+            if (Islands::active()) KTreeviewItemDelegate::paint(p,opt,idx);
+            else QStyledItemDelegate::paint(p,opt,idx);
+        }
+    };
+    sourecOrderView->setItemDelegate(new OrderDelegate(sourecOrderView));
     QFont f(GlobalObjects::normalFont);
     f.setPointSizeF(GlobalObjects::fontSize(12));
     sourecOrderView->setFont(f);

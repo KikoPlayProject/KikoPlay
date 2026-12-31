@@ -1,4 +1,5 @@
 #include "ElaToggleSwitch.h"
+#include "UI/islands.h"
 
 #include <QEvent>
 #include <QMouseEvent>
@@ -149,6 +150,22 @@ void ElaToggleSwitch::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.save();
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+    if(Islands::active()){
+        const bool on=d->_isToggled,enabled=isEnabled();
+        const QRectF track=QRectF(rect()).adjusted(1,1,-1,-1);
+        Islands::keycap(painter,track,enabled,underMouse(),d->_isLeftButtonPress,false,hasFocus(),on);
+        const qreal start=height()*.5,end=width()-start-2*d->_margin;
+        if(d->_circleCenterX<0)d->_circleCenterX=on?end:start;
+        const qreal x=qBound(start,d->_circleCenterX,end);
+        const qreal r=d->_circleRadius>0?d->_circleRadius:height()*.30;
+        const QPointF center(x,height()*.5);
+        painter.setPen(Qt::NoPen);painter.setBrush(QColor(4,14,41,66));
+        painter.drawEllipse(center+QPointF(0,1),r+.6,r+.6);
+        painter.setBrush(!enabled?QColor(140,156,181):on?QColor(22,43,75):QColor(215,231,250));
+        painter.drawEllipse(center,r,r);
+        if(on && x>start+13)Islands::glyph(painter,QRectF(6,start-5.5,11,11),Islands::Glyph::Check,enabled?QColor(22,43,75):QColor(152,169,195));
+        painter.restore();return;
+    }
     // 背景绘制
     painter.setPen(d->_isToggled ? QPen(ElaSelfThemeColor(d->_selfTheme, d->_themeMode, BasicBorder), 1.5) : QPen(ElaSelfThemeColor(d->_selfTheme, d->_themeMode, BasicBorderDeep), 1.5));
     painter.setBrush(isEnabled() ? d->_isToggled ? ElaSelfThemeColor(d->_selfTheme, d->_themeMode, PrimaryNormal) : (underMouse() ? ElaSelfThemeColor(d->_selfTheme, d->_themeMode, BasicHover) : ElaSelfThemeColor(d->_selfTheme, d->_themeMode, BasicBase)) : ElaSelfThemeColor(d->_selfTheme, d->_themeMode, BasicDisable));

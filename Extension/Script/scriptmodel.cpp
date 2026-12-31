@@ -4,6 +4,10 @@
 #include <QMouseEvent>
 #include <QToolTip>
 #include "UI/stylemanager.h"
+#include "UI/islands.h"
+#include <QScopedValueRollback>
+#include <QAbstractItemView>
+#include <QPointer>
 #define ScriptTypeRole Qt::UserRole+1
 #define ScriptHasSettingRole Qt::UserRole+2
 #define ScriptHasMenuRole Qt::UserRole+3
@@ -123,6 +127,33 @@ void ScriptItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
     painter->save();
     if (index.column() == static_cast<int>(ScriptModel::Columns::OPERATE))
     {
+        if (Islands::active())
+        {
+            painter->setClipRect(option.rect, Qt::IntersectClip);
+            painter->setRenderHint(QPainter::Antialiasing);
+            const bool enabled = option.state.testFlag(QStyle::State_Enabled);
+            for (int action : {0, 1}) {
+                const QRect hit = getIconRect(action, option, index);
+                if (!hit.isValid()) continue;
+                const bool hot = option.state.testFlag(QStyle::State_MouseOver) && hit.contains(mousePos);
+                const bool down = enabled && action == activeAction && hit.contains(mousePos);
+                const QRectF box = QRectF(hit).adjusted(.75,.75,-.75,-.75);
+                Islands::keycap(*painter, box, enabled, hot, down, false, option.state.testFlag(QStyle::State_HasFocus));
+                const QColor ink = !enabled ? QColor(151,166,191) : hot || down ? Islands::accent() : QColor(233,244,255);
+                const QPointF center = box.center() + QPointF(0, down ? .75 : 0);
+                if (action == 0) {
+                    QRectF mark(0,0,17,17);
+                    mark.moveCenter(center);
+                    Islands::glyph(*painter, mark, Islands::Glyph::Gear, ink);
+                } else {
+                    painter->setPen(Qt::NoPen);
+                    painter->setBrush(ink);
+                    for (int x : {-5,0,5}) painter->drawEllipse(center + QPointF(x,0), 1.45, 1.45);
+                }
+            }
+            painter->restore();
+            return;
+        }
         auto getIcon = [](int size, int pixelSize, QChar c, QColor penColor){
             float pxR = GlobalObjects::context()->devicePixelRatioF;
             QPixmap pix(size * pxR, size * pxR);
@@ -131,9 +162,10 @@ void ScriptItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
             QPainter painter;
             painter.begin(&pix);
             painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
-            GlobalObjects::iconfont->setPixelSize(pixelSize);
+            QFont font(*GlobalObjects::iconfont);
+            font.setPixelSize(pixelSize);
             painter.setPen(penColor);
-            painter.setFont(*GlobalObjects::iconfont);
+            painter.setFont(font);
             painter.drawText(QRect(0, 0, size, size), Qt::AlignCenter, c);
             painter.end();
             return pix;
@@ -146,15 +178,16 @@ void ScriptItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &op
         bool hasMenu = index.data(ScriptHasMenuRole).toBool();
         const QColor hoverColor = StyleManager::getStyleManager()->enableThemeColor() ? StyleManager::getStyleManager()->curThemeColor() : QColor{96, 208, 252};
 
+        const bool hover = option.state.testFlag(QStyle::State_MouseOver);
         if (hasSetting)
         {
-            QColor penColor = QRect(startPos, QSize(iconSize, iconSize)).contains(mousePos) ? hoverColor : Qt::white;
+            QColor penColor = hover && QRect(startPos, QSize(iconSize, iconSize)).contains(mousePos) ? hoverColor : Qt::white;
             painter->drawPixmap(startPos, getIcon(iconSize, pixelSize, QChar(0xe607), penColor));
             startPos.rx() += iconSize + space;
         }
         if (hasMenu)
         {
-            QColor penColor = QRect(startPos, QSize(iconSize, iconSize)).contains(mousePos) ? hoverColor : Qt::white;
+            QColor penColor = hover && QRect(startPos, QSize(iconSize, iconSize)).contains(mousePos) ? hoverColor : Qt::white;
             painter->drawPixmap(startPos, getIcon(iconSize, pixelSize, QChar(0xe644), penColor));
             startPos.rx() += iconSize + space;
         }
@@ -178,23 +211,36 @@ QSize ScriptItemDelegate::sizeHint(const QStyleOptionViewItem &option, const QMo
 
 bool ScriptItemDelegate::editorEvent(QEvent *event, QAbstractItemModel *model, const QStyleOptionViewItem &option, const QModelIndex &index)
 {
-    QMouseEvent *pEvent = static_cast<QMouseEvent *> (event);
+    // Roles belong to the row, but only the painted column owns the hit boxes.
+    if (index.column() != static_cast<int>(ScriptModel::Columns::OPERATE) ||
+        !option.state.testFlag(QStyle::State_Enabled))
+        return KTreeviewItemDelegate::editorEvent(event, model, option, index);
     switch (event->type())
     {
     case QEvent::MouseMove:
     {
-        mousePos = pEvent->pos();
+        mousePos = static_cast<QMouseEvent *>(event)->pos();
         break;
     }
     case QEvent::MouseButtonPress:
     {
+        auto *pEvent = static_cast<QMouseEvent *>(event);
         if (pEvent->button() == Qt::LeftButton && !(pEvent->modifiers()&Qt::ControlModifier) && !(pEvent->modifiers()&Qt::ShiftModifier))
         {
             QRect settingRect(getIconRect(0, option, index)), menuRect(getIconRect(1, option, index));
-            if (settingRect.isValid() && settingRect.contains(pEvent->pos()))
-                emit settingClicked(index);
-            else if (menuRect.isValid() && menuRect.contains(pEvent->pos()))
-                emit menuClicked(index);
+            mousePos = pEvent->pos();
+            const int action = settingRect.contains(mousePos) ? 0 : menuRect.contains(mousePos) ? 1 : -1;
+            if (action >= 0) {
+                auto view = qobject_cast<const QAbstractItemView *>(option.widget);
+                QPointer<QWidget> viewport = view ? view->viewport() : nullptr;
+                {
+                    QScopedValueRollback<int> pressed(activeAction, action);
+                    if (viewport) viewport->update(option.rect);
+                    if (action == 0) emit settingClicked(index);
+                    else emit menuClicked(index);
+                }
+                if (viewport) viewport->update(option.rect);
+            }
         }
         break;
     }

@@ -61,6 +61,7 @@ private:
     QString currentKeyword,currentScriptId;
     void setEnable(bool on);
     void pageTurning(int page);
+    void layoutPager();
 signals:
     void addTask(const QStringList &urls);
 protected:

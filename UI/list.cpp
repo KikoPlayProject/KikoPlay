@@ -1,4 +1,6 @@
 #include "list.h"
+#include "islandrow.h"
+#include "islandkeys.h"
 #include <QHeaderView>
 #include <QMenu>
 #include <QLabel>
@@ -85,7 +87,13 @@ namespace
             painter->setRenderHint(QPainter::Antialiasing);
             QRect itemRect = viewOption.rect;
             itemRect.setLeft(0);
-            if (viewOption.state & QStyle::State_Selected)
+            if (Islands::active()) {
+                Islands::row(painter,itemRect,viewOption);
+                const QColor ink = !viewOption.icon.isNull() ? QColor(255,212,159) :
+                    itemForegroundColor == QColor(140,140,140) ? QColor(194,206,228) :
+                    itemForegroundColor == QColor(160,200,200) ? QColor(158,226,230) : QColor(239,246,255);
+                viewOption.palette.setColor(QPalette::HighlightedText, ink);
+            } else if (viewOption.state & QStyle::State_Selected)
             {
                 if (viewOption.state & QStyle::State_MouseOver)
                 {
@@ -214,7 +222,10 @@ namespace
             painter->setRenderHint(QPainter::Antialiasing);
             QRect itemRect = viewOption.rect;
             itemRect.setLeft(0);
-            if (viewOption.state & QStyle::State_Selected)
+            if (Islands::active()) {
+                if (index.column()!=0) itemRect=viewOption.rect;
+                Islands::row(painter,itemRect,viewOption,index.column()==0);
+            } else if (viewOption.state & QStyle::State_Selected)
             {
                 if (viewOption.state & QStyle::State_MouseOver)
                 {
@@ -302,6 +313,7 @@ namespace
 }
 ListWindow::ListWindow(QWidget *parent) : QWidget(parent),actionDisable(false),matchStatus(0)
 {
+    setAttribute(Qt::WA_StyledBackground,true);
     Notifier::getNotifier()->addNotify(Notifier::LIST_NOTIFY, this);
     comparer.setNumericMode(true);
 
@@ -1266,7 +1278,8 @@ void ListWindow::initListUI()
     titleFont.setPointSizeF(GlobalObjects::fontSize(12));
     listTitleLabel->setFont(titleFont);
 
-    QPushButton *searchButton = new QPushButton(titleContainer);
+    QPushButton *searchButton = new Islands::Transport(Islands::Glyph::Search,titleContainer);
+    searchButton->setAccessibleName(tr("Search"));
     searchButton->setObjectName(QStringLiteral("ListSearchButton"));
     GlobalObjects::iconfont->setPointSize(14);
     searchButton->setFont(*GlobalObjects::iconfont);
@@ -1291,7 +1304,8 @@ void ListWindow::initListUI()
     QMargins textMargins = filterEdit->textMargins();
     textMargins.setLeft(6);
     filterEdit->setTextMargins(textMargins);
-    QPushButton *clearBtn = new QPushButton(filterEdit);
+    QPushButton *clearBtn = new Islands::Transport(Islands::Glyph::Close,filterEdit);
+    clearBtn->setAccessibleName(tr("Clear"));
     clearBtn->setObjectName(QStringLiteral("ListSearchButton"));
     GlobalObjects::iconfont->setPointSize(12);
     clearBtn->setFont(*GlobalObjects::iconfont);
@@ -1600,7 +1614,7 @@ QWidget *ListWindow::initPlaylistPage()
 
     for (int i = 0; i < tbBtnCount; ++i)
     {
-        QToolButton *tb = new QToolButton(playlistPage);
+        QToolButton *tb = new Islands::ToolKey(playlistPage);
         tb->setFont(*GlobalObjects::iconfont);
         tb->setText(tbButtonTexts[i].first);
         tb->setToolTip(tbButtonTexts[i].second);
@@ -1700,7 +1714,7 @@ QWidget *ListWindow::initDanmulistPage()
     poolEditHLayout->setContentsMargins(4, 8, 4, 8);
     for (int i = 0; i < tbBtnCount; ++i)
     {
-        QToolButton *tb = new QToolButton(danmulistPage);
+        QToolButton *tb = new Islands::ToolKey(danmulistPage);
         btns[i] = tb;
         tb->setFont(*GlobalObjects::iconfont);
         tb->setText(tbButtonTexts[i].first);
@@ -1815,7 +1829,7 @@ QWidget *ListWindow::initSublistPage()
     subEditHLayout->setContentsMargins(4, 8, 4, 8);
     for (int i = 0; i < tbBtnCount; ++i)
     {
-        QToolButton *tb = new QToolButton(sublistPage);
+        QToolButton *tb = new Islands::ToolKey(sublistPage);
         btns[i] = tb;
         tb->setFont(*GlobalObjects::iconfont);
         tb->setText(tbButtonTexts[i].first);

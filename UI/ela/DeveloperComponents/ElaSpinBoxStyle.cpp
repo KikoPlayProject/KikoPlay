@@ -1,4 +1,6 @@
 #include "ElaSpinBoxStyle.h"
+#include "UI/islands.h"
+#include <QAbstractSpinBox>
 
 #include <QDebug>
 #include <QPainter>
@@ -29,6 +31,25 @@ void ElaSpinBoxStyle::drawComplexControl(ComplexControl control, const QStyleOpt
         }
         painter->save();
         painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+        if(Islands::active()){
+            const bool enabled=sopt->state.testFlag(State_Enabled);
+            Islands::keycap(*painter,QRectF(sopt->rect).adjusted(1,1,-1,-1),enabled,false,false,false,sopt->state.testFlag(State_HasFocus));
+            if(sopt->buttonSymbols!=QAbstractSpinBox::NoButtons){
+                for(auto sc:{SC_SpinBoxUp,SC_SpinBoxDown}){
+                    const bool up=sc==SC_SpinBoxUp;
+                    const bool live=enabled && sopt->stepEnabled.testFlag(up?QAbstractSpinBox::StepUpEnabled:QAbstractSpinBox::StepDownEnabled);
+                    const bool hot=live && sopt->activeSubControls.testFlag(sc) && sopt->state.testFlag(State_MouseOver);
+                    const bool down=hot && sopt->state.testFlag(State_Sunken);
+                    const QRectF face=QRectF(subControlRect(control,sopt,sc,widget)).adjusted(3,3,-3,-3);
+                    Islands::keycap(*painter,face,live,hot,down,false,false);
+                    const auto c=face.center()+QPointF(0,down?.7:0);
+                    painter->setPen(QPen(live?Islands::accent():QColor(131,150,176),1.6,Qt::SolidLine,Qt::RoundCap));
+                    painter->drawLine(c-QPointF(5,0),c+QPointF(5,0));
+                    if(up)painter->drawLine(c-QPointF(0,5),c+QPointF(0,5));
+                }
+            }
+            painter->restore();return;
+        }
         //背景
         painter->setPen(ElaSelfThemeColor(_selfTheme, _themeMode, BasicBorder));
         painter->setBrush(ElaSelfThemeColor(_selfTheme, _themeMode, BasicBase));

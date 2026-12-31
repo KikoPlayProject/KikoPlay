@@ -1,4 +1,5 @@
 #include "ElaToolButtonStyle.h"
+#include "UI/islands.h"
 
 #include <QDebug>
 #include <QPainter>
@@ -44,7 +45,15 @@ void ElaToolButtonStyle::drawComplexControl(ComplexControl control, const QStyle
             painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
             painter->setPen(_pIsTransparent ? Qt::transparent : ElaSelfThemeColor(_selfTheme, _themeMode, BasicBorder));
             // 背景绘制
-            if (bopt->state.testFlag(QStyle::State_Enabled))
+            if (Islands::active())
+            {
+                const auto st=bopt->state;
+                Islands::keycap(*painter,QRectF(toolButtonRect).adjusted(1.5,1.5,-1.5,-1.5),
+                    st.testFlag(State_Enabled),st.testFlag(State_MouseOver),st.testFlag(State_Sunken),
+                    _pIsSelected || st.testFlag(State_On),st.testFlag(State_HasFocus));
+                if (!st.testFlag(State_Enabled)) painter->setOpacity(.62);
+            }
+            else if (bopt->state.testFlag(QStyle::State_Enabled))
             {
                 if (bopt->state.testFlag(QStyle::State_Sunken))
                 {

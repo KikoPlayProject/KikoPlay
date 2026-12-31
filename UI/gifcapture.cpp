@@ -50,6 +50,10 @@ GIFCapture::GIFCapture(const QString &fileName, bool showDuration,  QWidget *par
     frameRateSpin->setValue(15);
     QLabel *frameRateTip = new QLabel(tr("Frame Rate"), this);
 
+    frameW->setAccessibleName(frameSizeTip->text()+QStringLiteral(" W"));
+    frameH->setAccessibleName(frameSizeTip->text()+QStringLiteral(" H"));
+    durationSpin->setAccessibleName(durationTip->text());
+    frameRateSpin->setAccessibleName(frameRateTip->text());
     QIntValidator *validator = new QIntValidator(this);
     validator->setBottom(1);
 
@@ -106,33 +110,19 @@ GIFCapture::GIFCapture(const QString &fileName, bool showDuration,  QWidget *par
         frameW->setText(QString::number(videoSize.width()));
         frameH->setText(QString::number(videoSize.height()));
     });
-    QObject::connect(constrainScale, &QCheckBox::stateChanged, this, [=](int state){
-       if(state == Qt::Checked)
-       {
-           QSize videoSize = smPlayer->getVideoSize();
-           double cw = frameW->text().toInt();
-           int nh = cw * videoSize.height() / videoSize.width();
-           frameH->setText(QString::number(nh));
-       }
-    });
-    QObject::connect(frameH, &QLineEdit::textEdited, this, [=](const QString &text){
-        if(constrainScale->isChecked())
-        {
-            QSize videoSize = smPlayer->getVideoSize();
-            double ch = text.toInt();
-            int nw = ch * videoSize.width() / videoSize.height();
-            frameW->setText(QString::number(nw));
-        }
-    });
-    QObject::connect(frameW, &QLineEdit::textEdited, this, [=](const QString &text){
-        if(constrainScale->isChecked())
-        {
-            QSize videoSize = smPlayer->getVideoSize();
-            double cw = text.toInt();
-            int nh = cw * videoSize.height() / videoSize.width();
-            frameH->setText(QString::number(nh));
-        }
-    });
+    const auto syncSize = [=](bool fromWidth){
+        if (!constrainScale->isChecked()) return;
+        const QSize video=smPlayer->getVideoSize();
+        if (video.isEmpty()) return;
+        const auto ratio=fromWidth ? video : video.transposed();
+        auto source=fromWidth ? frameW : frameH;
+        auto dest=fromWidth ? frameH : frameW;
+        const qint64 value=qint64(source->text().toInt())*ratio.height()/ratio.width();
+        dest->setText(value>validator->top() ? QString() : QString::number(value));
+    };
+    QObject::connect(constrainScale,&QCheckBox::toggled,this,[=](bool on){if(on) syncSize(true);});
+    QObject::connect(frameH,&QLineEdit::textEdited,this,[=]{syncSize(false);});
+    QObject::connect(frameW,&QLineEdit::textEdited,this,[=]{syncSize(true);});
     QObject::connect(saveFile, &QPushButton::clicked, this, [=](){
 
         const QString &inputFile = fileName.isEmpty()?GlobalObjects::mpvplayer->getCurrentFile():fileName;
@@ -155,6 +145,8 @@ GIFCapture::GIFCapture(const QString &fileName, bool showDuration,  QWidget *par
 #endif
         }
     });
+    smPlayer->setVolume(0);
+    smPlayer->setMute(true);
     smPlayer->setMedia(fileName.isEmpty()?GlobalObjects::mpvplayer->getCurrentFile():fileName);
     setSizeSettingKey("DialogSize/GIFCapture",QSize(500, 280));
 }

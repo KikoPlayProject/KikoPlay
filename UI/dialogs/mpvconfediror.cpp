@@ -1,6 +1,10 @@
 #include "mpvconfediror.h"
+#include "UI/islands.h"
+#include <QEvent>
+#include <QSignalBlocker>
 #include <QLabel>
 #include <QTabWidget>
+#include <QTabBar>
 #include <QVBoxLayout>
 #include <QSyntaxHighlighter>
 #include <QPlainTextEdit>
@@ -16,13 +20,28 @@ namespace
 class OptionHighLighter : public QSyntaxHighlighter
 {
 public:
-    OptionHighLighter(QTextDocument *parent):QSyntaxHighlighter(parent)
+    explicit OptionHighLighter(QPlainTextEdit *editor):QSyntaxHighlighter(editor->document())
     {
-        optionNameFormat.setForeground(QColor(41,133,199));
-        optionContentFormat.setForeground(QColor(245,135,31));
-        commentFormat.setForeground(QColor(142,142,142));
+        editor->installEventFilter(this);
+        applyColors();
         optionRe.setPattern("\\s*([^#=\"]+)=?(.*)\n?");
         commentRe.setPattern("\\s*#.*\n?");
+    }
+    void applyColors()
+    {
+        island = Islands::active();
+        optionNameFormat.setForeground(island ? QColor(155,218,255) : QColor(41,133,199));
+        optionContentFormat.setForeground(island ? QColor(255,200,144) : QColor(245,135,31));
+        commentFormat.setForeground(island ? QColor(178,196,222) : QColor(142,142,142));
+    }
+    bool eventFilter(QObject *editor, QEvent *event) override
+    {
+        if (event->type()==QEvent::StyleChange && island!=Islands::active()) {
+            const QSignalBlocker guard(editor);
+            applyColors();
+            rehighlight();
+        }
+        return false;
     }
     // QSyntaxHighlighter interface
 protected:
@@ -59,6 +78,7 @@ protected:
         }
     }
 private:
+    bool island = false;
     QTextCharFormat optionNameFormat;
     QTextCharFormat optionContentFormat;
     QTextCharFormat commentFormat;
@@ -69,7 +89,9 @@ MPVConfEdiror::MPVConfEdiror(QWidget *parent) : CFramelessDialog(tr("MPV Configu
 {
     QLabel *tipLable = new QLabel(tr("One option per line, without the leading \"--\". "
                                      "Some options take effect after restart"), this);
+    tipLable->setWordWrap(true);
     tab = new QTabWidget(this);
+    tab->setObjectName(QStringLiteral("MpvGroups"));
     tab->setTabsClosable(true);
     QFont tabFont(GlobalObjects::normalFont);
     tabFont.setPointSizeF(GlobalObjects::fontSize(11));
@@ -77,6 +99,8 @@ MPVConfEdiror::MPVConfEdiror(QWidget *parent) : CFramelessDialog(tr("MPV Configu
 
     FontIconButton *addGroup = new FontIconButton(QChar(0xe6f3), "", 14, 10, 2, this);
     addGroup->setObjectName(QStringLiteral("FontIconToolButton"));
+    addGroup->setAccessibleName(tr("Add MPV Option Group"));
+    addGroup->setToolTip(addGroup->accessibleName());
     addGroup->setContentsMargins(2, 2, 2, 2);
     tab->setCornerWidget(addGroup, Qt::TopRightCorner);
 
@@ -106,24 +130,20 @@ MPVConfEdiror::MPVConfEdiror(QWidget *parent) : CFramelessDialog(tr("MPV Configu
             QFont editorFont(QStringLiteral("Consolas"));
             editorFont.setPointSizeF(GlobalObjects::fontSize(12));
             group.editor->setFont(editorFont);
-            new OptionHighLighter(group.editor->document());
-            int i = optionGroups.size() - 1;
-            QObject::connect(group.editor, &QPlainTextEdit::textChanged, [this, i](){
-                if(!optionGroups[i].editor->document()->isModified()) return;
-                optionGroups[i].changed = true;
-                tab->setTabText(i, "*" + optionGroups[i].groupKey);
-            });
+            bindEditor(group.editor);
             tab->setCurrentIndex(index);
         }
     });
 
     QObject::connect(tab, &QTabWidget::tabCloseRequested, this, [this](int index){
-        if(index == 0) return;
+        if(index <= 0 || index >= optionGroups.size()) return;
         hasRemoved = true;
         currentRemoved = optionGroups[index].groupKey == GlobalObjects::mpvplayer->currentOptionGroup();
         if (currentRemoved) currentRemovedName = optionGroups[index].groupKey;
         optionGroups.remove(index);
+        QWidget *removed = tab->widget(index);
         tab->removeTab(index);
+        removed->deleteLater();
     });
 
     loadOptions();
@@ -181,6 +201,18 @@ void MPVConfEdiror::onAccept()
     CFramelessDialog::onAccept();
 }
 
+void MPVConfEdiror::bindEditor(QPlainTextEdit *editor)
+{
+    new OptionHighLighter(editor);
+    editor->setAccessibleName(tab->tabText(tab->indexOf(editor)));
+    connect(editor, &QPlainTextEdit::textChanged, this, [this, editor]{
+        const int i = tab->indexOf(editor);
+        if (i < 0 || i >= optionGroups.size() || !editor->document()->isModified()) return;
+        optionGroups[i].changed = true;
+        tab->setTabText(i, "*" + optionGroups[i].groupKey);
+    });
+}
+
 void MPVConfEdiror::loadOptions()
 {
     QFile defaultOptionFile(":/res/mpvOptions");
@@ -208,15 +240,20 @@ void MPVConfEdiror::loadOptions()
         group.editor->setObjectName(QStringLiteral("MPVConfEditor"));
         group.groupKey = optionGroupKeys[i];
         tab->addTab(group.editor, group.groupKey);
-        QObject::connect(group.editor, &QPlainTextEdit::textChanged, [this, i](){
-            if(!optionGroups[i].editor->document()->isModified()) return;
-            optionGroups[i].changed = true;
-            tab->setTabText(i, "*" + optionGroups[i].groupKey);
-        });
+        tab->setTabToolTip(i, group.groupKey);
+        if (i == 0) {
+            auto *bar = tab->tabBar();
+            for (auto side : {QTabBar::LeftSide, QTabBar::RightSide}) {
+                if (auto *button = bar->tabButton(i, side)) {
+                    bar->setTabButton(i, side, nullptr);
+                    button->deleteLater();
+                }
+            }
+        }
         group.editor->blockSignals(true);
         group.editor->setPlainText(optionsGroupList[i].join('\n'));
         group.editor->setFont(font);
-        new OptionHighLighter(group.editor->document());
+        bindEditor(group.editor);
 
         group.editor->blockSignals(false);
     }

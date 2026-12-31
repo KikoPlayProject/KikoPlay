@@ -1,3 +1,4 @@
+#include "UI/islands.h"
 #include "dialogtip.h"
 #include <QLabel>
 #include <QHBoxLayout>
@@ -22,11 +23,11 @@ DialogTip::DialogTip(QWidget *parent):QWidget(parent), moveHide(false)
     bgDarkWidget = new BackgroundFadeWidget(parent);
     bgDarkWidget->hide();
     parent->installEventFilter(this);
-    moveAnime = new QPropertyAnimation(this, "pos");
+    moveAnime = new QPropertyAnimation(this, "pos", this);
     moveAnime->setDuration(animeDuration);
     moveAnime->setEasingCurve(QEasingCurve::OutExpo);
     QObject::connect(moveAnime,&QPropertyAnimation::finished,this, [=](){
-        if (moveHide) hide();
+        if (moveHide) { hide(); reserveRail(false); }
     });
 
 
@@ -35,8 +36,10 @@ DialogTip::DialogTip(QWidget *parent):QWidget(parent), moveHide(false)
 
     cancelBtn = new KPushButton(this);
     cancelBtn->setObjectName(QStringLiteral("TipCancelButton"));
-    GlobalObjects::iconfont->setPointSize(12);
-    cancelBtn->setFont(*GlobalObjects::iconfont);
+    cancelBtn->setAccessibleName(tr("Cancel"));
+    QFont cancelFont(*GlobalObjects::iconfont);
+    cancelFont.setPointSize(12);
+    cancelBtn->setFont(cancelFont);
     cancelBtn->setText(QChar(0xe60b));
 
     cancelBtn->hide();
@@ -47,7 +50,8 @@ DialogTip::DialogTip(QWidget *parent):QWidget(parent), moveHide(false)
     infoBarHLayout->addWidget(infoText);
     infoBarHLayout->addWidget(cancelBtn);
     QObject::connect(&hideTimer,&QTimer::timeout,this,[this](){
-        QPoint endPos(this->x(),-this->height()), startPos(this->x(),this->y());
+        moveAnime->stop();
+        QPoint endPos = anchor(true), startPos = pos();
         moveAnime->setStartValue(startPos);
         moveAnime->setEndValue(endPos);
         if(!bgDarkWidget->isHidden()) bgDarkWidget->hide();
@@ -104,27 +108,71 @@ void DialogTip::showMessage(const QString &msg, int type)
     {
         bgDarkWidget->hide();
     }
-    infoText->setMaximumWidth(parentWidget()->width());
-    infoText->setText(elideMessage(msg));
-    infoText->adjustSize();
-    adjustSize();
-    if (moveAnime->state() == QAbstractAnimation::Running)
-    {
-        moveAnime->stop();
-        hide();
-    }
-
-    move((parentWidget()->width() - width()) / 2, y());
+    const bool entering = isHidden() || moveHide;
+    moveAnime->stop();
+    moveHide = false;
+    infoText->setAccessibleName(msg);
+    fitMessage();
+    move(anchor(entering));
     raise();
-    if (isHidden())
-    {
+    if (entering) {
         show();
-        QPoint endPos(this->x(),0), startPos(this->x(),-this->height());
-        moveAnime->setStartValue(startPos);
-        moveAnime->setEndValue(endPos);        
-        moveHide = false;
+        moveAnime->setStartValue(anchor(true));
+        moveAnime->setEndValue(anchor(false));
         moveAnime->start();
     }
+}
+
+QPoint DialogTip::anchor(bool outside) const
+{
+    const bool bottom = usesRail();
+    const int bottomY = parentWidget()->height() - (outside ? 0 : height() + 8);
+    return {(parentWidget()->width() - width()) / 2,
+            bottom ? qMax(0, bottomY) : (outside ? -height() : 0)};
+}
+
+bool DialogTip::usesRail() const
+{
+    const auto name = parentWidget()->objectName();
+    return Islands::active() && (name == QStringLiteral("LibraryWindow") || name == QStringLiteral("DownLoadWindow"));
+}
+
+void DialogTip::reserveRail(bool show)
+{
+    const int next = show && usesRail() ? height() + 12 : 0;
+    const int delta = next - property("islandsRail").toInt();
+    if (!delta) return;
+    setProperty("islandsRail", next);
+    auto m = parentWidget()->contentsMargins();
+    m.setBottom(qMax(0, m.bottom() + delta));
+    parentWidget()->setContentsMargins(m);
+}
+
+void DialogTip::fitMessage()
+{
+    int available = parentWidget()->width();
+    {
+        const auto margins = layout()->contentsMargins();
+        available -= margins.left() + margins.right() + (Islands::active() ? 16 : 4);
+        for (auto key : {busyWidget, static_cast<QWidget *>(cancelBtn)}) {
+            if (!key->isHidden()) available -= qMax(key->sizeHint().width(), key->minimumSizeHint().width()) + layout()->spacing();
+        }
+    }
+    infoText->setMaximumWidth(qMax(1, available));
+    infoText->setText(elideMessage(infoText->accessibleName()));
+    infoText->adjustSize();
+    layout()->invalidate();
+    adjustSize();
+    reserveRail(true);
+}
+
+void DialogTip::reanchor()
+{
+    if (isHidden()) return;
+    moveAnime->stop();
+    if (moveHide) { hide(); reserveRail(false); return; }
+    fitMessage();
+    move(anchor(false));
 }
 
 QString DialogTip::elideMessage(const QString &msg)
@@ -132,10 +180,10 @@ QString DialogTip::elideMessage(const QString &msg)
     QFontMetrics fontMetrics = infoText->fontMetrics();
     QStringList lines = msg.split('\n');
     QStringList result;
-    int maxWidth = parentWidget()->width() - 4;
+    const int maxWidth = qMax(1, infoText->maximumWidth() - 4);
     for (const QString &l : lines)
     {
-        result.append(fontMetrics.elidedText(l, Qt::ElideRight, maxWidth));
+        result.append(fontMetrics.elidedText(l, Islands::active() ? Qt::ElideMiddle : Qt::ElideRight, maxWidth));
     }
     return result.join('\n');
 }
@@ -147,19 +195,10 @@ bool DialogTip::eventFilter(QObject *obj, QEvent *event)
         QResizeEvent *ev = static_cast<QResizeEvent *>(event);
         if (!bgDarkWidget->isHidden())
             bgDarkWidget->resize(ev->size());
-        if (!isHidden())
-        {
-            int nx = (ev->size().width() - width()) / 2;
-            if (moveAnime->state() == QAbstractAnimation::Running)
-            {
-                moveAnime->setStartValue(QPoint(nx, y()));
-                moveAnime->setEndValue(QPoint(nx, 0));
-            }
-            else
-            {
-                move(nx, y());
-            }
-        }
+        // Changing only contents margins also emits a synchronous resize.
+        if (ev->size() != ev->oldSize()) reanchor();
+    } else if (obj == parent() && event->type() == QEvent::StyleChange && !isHidden()) {
+        QTimer::singleShot(0, this, &DialogTip::reanchor);
     }
     return QWidget::eventFilter(obj, event);
 }
@@ -168,6 +207,11 @@ void DialogTip::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
+    if (Islands::active()) {
+        Islands::glass(painter,rect(),Islands::Plate::Popup);
+        painter.setPen(QPen(backColor,3));painter.drawLine(12,2,width()-12,2);
+        return;
+    }
     painter.setBrush(backColor);
     painter.setPen(Qt::NoPen);
 

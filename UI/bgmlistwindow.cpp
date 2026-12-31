@@ -1,4 +1,5 @@
 #include "bgmlistwindow.h"
+#include "islandkeys.h"
 #include "Download/BgmList/bgmlist.h"
 #include "MediaLibrary/animeworker.h"
 #include <QLabel>
@@ -300,21 +301,21 @@ BgmListWindow::BgmListWindow(QWidget *parent) : QWidget(parent)
     weekDay = QDate::currentDate().dayOfWeek() % 7;
     for (int i = 0; i < 8; ++i)
     {
-        QPushButton *filterBtn = new QPushButton(btnTitles[i] + (i == weekDay ? tr("(Today)") : ""), this);
+        QPushButton *filterBtn = new Islands::ActionKey(Islands::ActionKey::Segment,btnTitles[i] + (i == weekDay ? tr("(Today)") : ""), this);
         filterBtn->setCheckable(true);
         filterBtn->setObjectName(QStringLiteral("BgmFilterBtn"));
         btnHLayout->addWidget(filterBtn);
         filterButtonGroup->addButton(filterBtn, i);
         weekDayBtnList.append(filterBtn);
     }
-    QPushButton *focusBtn = new QPushButton(tr("Focus"),this);
+    QPushButton *focusBtn = new Islands::ActionKey(Islands::ActionKey::Segment,tr("Focus"),this);
     focusBtn->setCheckable(true);
     focusBtn->setObjectName(QStringLiteral("BgmFilterBtn"));
     btnHLayout->addWidget(focusBtn);
     QObject::connect(focusBtn, &QPushButton::clicked, this, [bgmListProxyModel](bool checked){
        bgmListProxyModel->setFocusFilter(checked);
     });
-    QPushButton *newBtn = new QPushButton(tr("New"),this);
+    QPushButton *newBtn = new Islands::ActionKey(Islands::ActionKey::Segment,tr("New"),this);
     newBtn->setCheckable(true);
     newBtn->setObjectName(QStringLiteral("BgmFilterBtn"));
     btnHLayout->addWidget(newBtn);

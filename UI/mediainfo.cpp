@@ -4,6 +4,7 @@
 #include "UI/widgets/kplaintextedit.h"
 #include "globalobjects.h"
 #include "Play/Video/mpvplayer.h"
+#include "UI/islands.h"
 MediaInfo::MediaInfo(QWidget *parent) : CFramelessDialog(tr("Media Info"),parent)
 {
     QTextEdit *infoText = new KTextEdit(this);
@@ -32,7 +33,12 @@ QString MediaInfo::expandMediaInfo()
     QStringList commandStack;
     textStack.push_back(TextBlock());
 
-    for(QChar c : mediaInfoTemplate)
+    QString themed=mediaInfoTemplate;
+    if(Islands::active()){
+        themed.replace(QStringLiteral("color=\"#18C0F1\""),QStringLiteral("color=\"%1\"").arg(Islands::accent().name()));
+        themed.replace(QStringLiteral("color=\"#ECCC1E\""),QStringLiteral("color=\"#c4caff\""));
+    }
+    for(QChar c : std::as_const(themed))
     {
         if(state == 0)
         {

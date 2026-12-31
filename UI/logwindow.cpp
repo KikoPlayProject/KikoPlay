@@ -16,6 +16,7 @@
 LogWindow::LogWindow(QWidget *parent) : CFramelessDialog(tr("Log"),parent,false,true,false)
 {
     logTypeCombo = new ElaComboBox(this);
+    logTypeCombo->setAccessibleName(tr("Log"));
     logTypeCombo->addItems(Logger::logger()->LogTypeNames);
 
     QVector<QPlainTextEdit *> logEdits((int)Logger::LogType::UNKNOWN);
@@ -24,6 +25,7 @@ LogWindow::LogWindow(QWidget *parent) : CFramelessDialog(tr("Log"),parent,false,
     for(int i = 0; i < Logger::LogType::UNKNOWN; ++i)
     {
         logEdits[i] = new KPlainTextEdit(this);
+        logEdits[i]->setAccessibleName(logTypeCombo->itemText(i));
         logEdits[i]->setReadOnly(true);
         logEdits[i]->setFont(logFont);
         logEdits[i]->setMaximumBlockCount(Logger::logger()->bufferSize);
@@ -88,6 +90,9 @@ MPVPropertyViewer::MPVPropertyViewer(QWidget *parent) : CFramelessDialog("MPV Pr
 {
     QLineEdit *propertyEdit = new ElaLineEdit(this);
     QPlainTextEdit *propertyContent = new KPlainTextEdit(this);
+    propertyEdit->setAccessibleName(tr("MPV property"));
+    propertyEdit->setPlaceholderText(QStringLiteral("time-pos / vf / track-list"));
+    propertyContent->setAccessibleName(tr("Property value"));
     propertyContent->setReadOnly(true);
     QFont propertyContentFont(QStringLiteral("Consolas"));
     propertyContentFont.setPointSizeF(GlobalObjects::fontSize(10));

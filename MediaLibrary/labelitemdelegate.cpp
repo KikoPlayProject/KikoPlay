@@ -8,6 +8,7 @@
 #include "tagnode.h"
 #include "globalobjects.h"
 #include "labelitemdelegate.h"
+#include "UI/islandrow.h"
 
 #define CountRole Qt::UserRole+1
 #define TypeRole Qt::UserRole+2
@@ -35,7 +36,8 @@ void LabelItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
     itemRect.setLeft(0);
     painter->setBrush(QColor(255, 255, 255, 40));
     painter->setPen(Qt::NoPen);
-    if (viewOption.state & QStyle::State_Selected)
+    if (Islands::active()) Islands::row(painter,itemRect,viewOption);
+    else if (viewOption.state & QStyle::State_Selected)
     {
         painter->drawRoundedRect(itemRect, 2, 2);
     }

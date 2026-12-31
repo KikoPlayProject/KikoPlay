@@ -23,6 +23,7 @@ private:
     bool hasRemoved, currentRemoved;
     QString currentRemovedName;
     void loadOptions();
+    void bindEditor(QPlainTextEdit *editor);
 };
 
 #endif // MPVCONFEDIROR_H

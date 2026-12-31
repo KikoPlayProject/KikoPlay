@@ -1,4 +1,5 @@
 #include "ElaSliderStyle.h"
+#include "UI/islands.h"
 
 #include <QPainter>
 #include <QPropertyAnimation>
@@ -33,6 +34,29 @@ void ElaSliderStyle::drawComplexControl(ComplexControl control, const QStyleOpti
         QRect sliderRect = sopt->rect;
         QRect sliderHandleRect = subControlRect(control, sopt, SC_SliderHandle, widget);
         sliderHandleRect.adjust(1, 1, -1, -1);
+        if(Islands::active()){
+            const bool horizontal=sopt->orientation==Qt::Horizontal;
+            const bool enabled=sopt->state.testFlag(State_Enabled);
+            const bool hot=enabled && sopt->state.testFlag(State_MouseOver);
+            const bool down=enabled && sopt->state.testFlag(State_Sunken);
+            const bool focus=enabled && sopt->state.testFlag(State_HasFocus);
+            const QRectF handle(sliderHandleRect),bounds(sliderRect);
+            const QPointF c=handle.center();
+            const qreal reach=(horizontal?handle.width():handle.height())*.5+1;
+            const QPointF start=horizontal?QPointF(bounds.left()+reach,c.y()):QPointF(c.x(),bounds.top()+reach);
+            const QPointF end=horizontal?QPointF(bounds.right()-reach,c.y()):QPointF(c.x(),bounds.bottom()-reach);
+            auto stroke=[&](QPointF a,QPointF b,QColor color){
+                painter->setPen(QPen(color,4.,Qt::SolidLine,Qt::RoundCap));painter->drawLine(a,b);
+            };
+            stroke(start,end,QColor(123,145,178));
+            stroke(sopt->upsideDown?end:start,c,enabled?Islands::accent():QColor(151,165,188));
+            const qreal r=qMax(2.,qMin(handle.width(),handle.height())*.5-(down?2.:hot?0.:1.));
+            painter->setPen(QPen(QColor(22,39,68),1.3));
+            painter->setBrush(enabled?Islands::accent():QColor(153,168,191));painter->drawEllipse(c,r,r);
+            painter->setPen(Qt::NoPen);painter->setBrush(QColor(25,47,81));painter->drawEllipse(c,r*.45,r*.45);
+            if(focus){painter->setPen(QPen(QColor(247,252,255),1.4));painter->setBrush(Qt::NoBrush);painter->drawEllipse(c,r-.7,r-.7);}
+            painter->restore();return;
+        }
         // 滑槽
         painter->setPen(Qt::NoPen);
         painter->setBrush(ElaThemeColor(_themeMode, BasicChute));

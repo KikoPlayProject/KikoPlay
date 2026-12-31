@@ -1,4 +1,5 @@
 #include "downloaditemdelegate.h"
+#include "UI/islandrow.h"
 #include <QApplication>
 #include <QProgressBar>
 #include <QPainter>
@@ -67,7 +68,8 @@ void DownloadItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     itemRect.adjust(1, 1, -1, -1);
     painter->setBrush(QColor(255, 255, 255, 40));
     painter->setPen(Qt::NoPen);
-    if (viewOption.state & QStyle::State_Selected)
+    if (Islands::active()) Islands::row(painter,itemRect,viewOption);
+    else if (viewOption.state & QStyle::State_Selected)
     {
         painter->drawRoundedRect(itemRect, 8, 8);
     }
@@ -112,7 +114,7 @@ void DownloadItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
     painter->setFont(textFont);
     fm = painter->fontMetrics();
     QRect statusTextRect(marginLeft, y, fm.horizontalAdvance(statusText) + 2, fm.height());
-    painter->setPen(QColor(190, 190, 190));
+    painter->setPen(Islands::active()?QColor(204,221,246):QColor(190, 190, 190));
     painter->drawText(statusTextRect, statusText);
 
     QString speedText;

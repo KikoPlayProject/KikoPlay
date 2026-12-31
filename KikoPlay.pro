@@ -342,6 +342,7 @@ SOURCES += \
     UI/settings/settingpage.cpp \
     UI/snippetcapture.cpp \
     UI/sponsordialog.cpp \
+    UI/islands.cpp \
     UI/stylemanager.cpp \
     UI/tip.cpp \
     UI/widgets/backgroundfadewidget.cpp \
@@ -666,6 +667,10 @@ HEADERS += \
     UI/settings/settingpage.h \
     UI/snippetcapture.h \
     UI/sponsordialog.h \
+    UI/islands.h \
+    UI/islandchrome.h \
+    UI/islandrow.h \
+    UI/islandkeys.h \
     UI/stylemanager.h \
     UI/tip.h \
     UI/widgets/backgroundfadewidget.h \

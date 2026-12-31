@@ -1,4 +1,5 @@
 #include "ElaCheckBoxStyle.h"
+#include "UI/islands.h"
 
 #include <QDebug>
 #include <QPainter>
@@ -31,6 +32,27 @@ void ElaCheckBoxStyle::drawControl(ControlElement element, const QStyleOption* o
             QRect checkBoxRect = bopt->rect;
             QRect checkRect(checkBoxRect.x(), checkBoxRect.y() + (checkBoxRect.height() - _pCheckIndicatorWidth) / 2, _pCheckIndicatorWidth, _pCheckIndicatorWidth);
             checkRect.adjust(1, 1, -1, -1);
+            if (Islands::active())
+            {
+                const auto st=bopt->state;
+                const bool mixed=st.testFlag(State_NoChange), checked=mixed || st.testFlag(State_On);
+                const QRectF r=visualRect(bopt->direction,checkBoxRect,checkRect);
+                Islands::keycap(*painter,r,isEnabled,st.testFlag(State_MouseOver),st.testFlag(State_Sunken),checked,st.testFlag(State_HasFocus));
+                const QColor ink=isEnabled?QColor(240,249,255):QColor(161,177,201);
+                painter->setBrush(Qt::NoBrush);
+                if (mixed) {
+                    painter->setPen(QPen(ink,2,Qt::SolidLine,Qt::RoundCap));
+                    painter->drawLine(r.center()-QPointF(5,0),r.center()+QPointF(5,0));
+                } else if (checked) Islands::glyph(*painter,r,Islands::Glyph::Check,ink);
+                else {
+                    painter->setPen(QPen(isEnabled?QColor(169,198,230):QColor(120,139,160),1));
+                    painter->drawRoundedRect(r.adjusted(1,1,-1,-1),5,5);
+                }
+                const QRect label=visualRect(bopt->direction,checkBoxRect,checkBoxRect.adjusted(_pCheckIndicatorWidth+7,0,0,0));
+                painter->setPen(ink);
+                painter->drawText(label,visualAlignment(bopt->direction,Qt::AlignLeft|Qt::AlignVCenter),bopt->text);
+                painter->restore();return;
+            }
             //复选框绘制
             painter->setPen(Qt::NoPen);
             if (bopt->state.testFlag(QStyle::State_On) || bopt->state.testFlag(QStyle::State_NoChange))

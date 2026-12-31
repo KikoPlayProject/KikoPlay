@@ -1,4 +1,5 @@
 #include "appmenu.h"
+#include "islandrow.h"
 #include <QGridLayout>
 #include <QPushButton>
 #include <QListView>
@@ -82,7 +83,8 @@ void AppItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     QStyleOptionViewItem viewOption(option);
     initStyleOption(&viewOption,index);
 
-    if (viewOption.state.testFlag(QStyle::State_MouseOver))
+    if (Islands::active()) Islands::row(painter, option.rect, viewOption, false);
+    else if (viewOption.state.testFlag(QStyle::State_MouseOver))
     {
         painter->save();
         painter->setPen(Qt::NoPen);
@@ -105,7 +107,8 @@ void AppItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     const int imgRectH = imgRectW;
 
     int imgW = imgRectW * 0.7, imgH = imgRectH * 0.7;
-    if (icon.width() >= icon.height())
+    if (icon.isNull()) imgW = imgH = 0;
+    else if (icon.width() >= icon.height())
     {
         imgH = (float)icon.height() / icon.width() * imgW;
     }
@@ -117,7 +120,12 @@ void AppItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &optio
     const int imgX = (option.rect.width() - imgW) / 2;
     const int imgY = (option.rect.height() - imgH - textHeight) / 2;
 
-    painter->drawPixmap(QRect(imgX, imgY, imgW, imgH), icon);
+    if (Islands::active()) {
+        painter->setRenderHint(QPainter::SmoothPixmapTransform);
+        painter->setPen(viewOption.state.testFlag(QStyle::State_Enabled) ? QColor(233,245,255) : QColor(151,169,192));
+        if (icon.isNull()) Islands::glyph(*painter,QRectF((option.rect.width()-24)/2.,(option.rect.height()-textHeight-24)/2.,24,24),Islands::Glyph::Shelf,Islands::accent());
+    }
+    if (!icon.isNull()) painter->drawPixmap(QRect(imgX, imgY, imgW, imgH), icon);
 
     const int textY = (option.rect.height() - imgRectH - textHeight) / 2 + imgRectH;
     const QString text = painter->fontMetrics().elidedText(index.data(Qt::DisplayRole).toString(), Qt::TextElideMode::ElideRight, option.rect.width());

@@ -246,6 +246,7 @@ ScriptSettingDialog::ScriptSettingDialog(QSharedPointer<ScriptBase> script, QWid
             if (!p.first->description.isEmpty())
             {
                 QLabel *descLabel = new QLabel(p.first->description, itemArea);
+                descLabel->setWordWrap(true);
                 descLabel->setObjectName(QStringLiteral("SettingDescLabel"));
                 QFont descLabelFont(GlobalObjects::normalFont);
                 descLabelFont.setPixelSize(qRound(GlobalObjects::fontSize(11)));

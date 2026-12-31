@@ -1,6 +1,6 @@
 #include "playerpage.h"
 #include <QLabel>
-#include <QLabel>
+#include "UI/islands.h"
 #include <QPlainTextEdit>
 #include <QVBoxLayout>
 #include <QSettings>
@@ -34,13 +34,28 @@ SettingItemArea *PlayerPage::initBehaviorArea()
 
     ElaComboBox *clickBehaviorCombo = new ElaComboBox(this);
     clickBehaviorCombo->addItems({tr("Play/Pause"), tr("Show/Hide PlayControl")});
+    clickBehaviorCombo->setItemData(0,int(Islands::Glyph::PlayPause),Islands::behaviorGlyphRole);
+    clickBehaviorCombo->setItemData(1,int(Islands::Glyph::Tune),Islands::behaviorGlyphRole);
     clickBehaviorCombo->setCurrentIndex(GlobalObjects::mpvplayer->getClickBehavior());
+    clickBehaviorCombo->setAccessibleName(tr("Click Behavior"));
     behaviorArea->addItem(tr("Click Behavior"), clickBehaviorCombo);
 
     ElaComboBox *dbClickBehaviorCombo = new ElaComboBox(this);
     dbClickBehaviorCombo->addItems({tr("FullScreen"), tr("Play/Pause")});
+    dbClickBehaviorCombo->setItemData(0,int(Islands::Glyph::Expand),Islands::behaviorGlyphRole);
+    dbClickBehaviorCombo->setItemData(1,int(Islands::Glyph::PlayPause),Islands::behaviorGlyphRole);
     dbClickBehaviorCombo->setCurrentIndex(GlobalObjects::mpvplayer->getDbClickBehavior());
+    dbClickBehaviorCombo->setAccessibleName(tr("Double Click Behavior"));
     behaviorArea->addItem(tr("Double Click Behavior"), dbClickBehaviorCombo);
+    // Use the same preferred width for both actions, including translated labels.
+    QStringList actions;
+    for(auto combo : {clickBehaviorCombo, dbClickBehaviorCombo}){
+        for(int i=0;i<combo->count();++i)actions.append(combo->itemText(i));
+    }
+    for(auto combo : {clickBehaviorCombo, dbClickBehaviorCombo}){
+        combo->setProperty("islandActionLabels", actions);
+        combo->updateGeometry();
+    }
 
     ElaToggleSwitch *showPreviewSwitch = new ElaToggleSwitch(this);
     showPreviewSwitch->setIsToggled(GlobalObjects::mpvplayer->getShowPreview());

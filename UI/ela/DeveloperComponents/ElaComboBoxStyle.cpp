@@ -1,4 +1,6 @@
 #include "ElaComboBoxStyle.h"
+#include "UI/islands.h"
+#include <QComboBox>
 
 #include <QAbstractItemView>
 #include <QDebug>
@@ -14,6 +16,21 @@ namespace
     constexpr int kDefaultComboItemHeight = 35;
     constexpr int kItemTextHorizontalPadding = 30;
     constexpr int kMultiLineVerticalPadding = 16;
+    constexpr int actionInset = 29;
+    void drawAction(QPainter &p, QRect &label, Islands::Glyph icon, bool enabled, bool down=false)
+    {
+        QPointF center(label.left()+10, QRectF(label).center().y()+(down?.5:0));
+        QRectF box(0,0,19,19);box.moveCenter(center);
+        QColor ink=enabled?Islands::accent():QColor(158,173,197);
+        if(icon==Islands::Glyph::PlayPause){
+            auto face=box.adjusted(-1,-1,1,1);
+            Islands::keycap(p,face,enabled,false,down,false,false,true);
+            if(enabled)ink=QColor(14,33,63);
+            box.adjust(2,2,-2,-2);
+        }
+        Islands::glyph(p,box,icon,ink);
+        label.adjust(actionInset,0,0,0);
+    }
 }
 
 ElaComboBoxStyle::ElaComboBoxStyle(QStyle* style)
@@ -72,6 +89,10 @@ void ElaComboBoxStyle::drawControl(ControlElement element, const QStyleOption* o
             QRect viewRect = option->rect;
             painter->save();
             painter->setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+            if(Islands::active()){
+                Islands::glass(*painter,QRectF(viewRect).adjusted(4,0,-4,-5),Islands::Plate::Popup);
+                painter->restore();return;
+            }
             eTheme->drawEffectShadow(painter, viewRect, _shadowBorderWidth, 6);
             QRect foregroundRect(viewRect.x() + _shadowBorderWidth, viewRect.y(), viewRect.width() - 2 * _shadowBorderWidth, viewRect.height() - _shadowBorderWidth);
             painter->setPen(ElaThemeColor(_themeMode, PopupBorder));
@@ -96,6 +117,20 @@ void ElaComboBoxStyle::drawControl(ControlElement element, const QStyleOption* o
 #ifndef Q_OS_WIN
             optionRect.adjust(6, 0, -6, 0);
 #endif
+            if(Islands::active()){
+                const bool enabled=option->state.testFlag(State_Enabled);
+                const bool selected=option->state.testFlag(State_Selected)||option->state.testFlag(State_HasFocus);
+                const bool hot=option->state.testFlag(State_MouseOver);
+                if(selected||hot)Islands::keycap(*painter,QRectF(optionRect).adjusted(1,1,-1,-1),enabled,hot,false,selected,false);
+                QRect label=option->rect.adjusted(12,0,-10,0);
+                auto mark=vopt->index.data(Islands::behaviorGlyphRole);
+                if(mark.isValid()){
+                    drawAction(*painter,label,Islands::Glyph(mark.toInt()),enabled);
+                }
+                painter->setPen(enabled?QColor(237,246,255):QColor(152,167,191));
+                painter->drawText(label,Qt::AlignVCenter|Qt::AlignLeft|(_pWordWrap?Qt::TextWordWrap:Qt::TextSingleLine),_pWordWrap?vopt->text:painter->fontMetrics().elidedText(vopt->text,Qt::ElideRight,qMax(0,label.width())));
+                painter->restore();return;
+            }
             path.addRoundedRect(optionRect, 5, 5);
             if (option->state & QStyle::State_Selected)
             {
@@ -153,6 +188,27 @@ void ElaComboBoxStyle::drawComplexControl(ComplexControl control, const QStyleOp
             painter->setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing | QPainter::TextAntialiasing);
             //背景绘制
             bool isEnabled = copt->state.testFlag(QStyle::State_Enabled);
+            if(Islands::active()){
+                const QRectF face=QRectF(copt->rect).adjusted(_shadowBorderWidth,1.5,-_shadowBorderWidth,-1.5);
+                const bool opened=_pExpandMarkWidth>0;
+                Islands::keycap(*painter,face,isEnabled,copt->state.testFlag(State_MouseOver),copt->state.testFlag(State_Sunken),opened,copt->state.testFlag(State_HasFocus));
+                const QColor ink=isEnabled?QColor(240,248,255):QColor(150,167,192);
+                const QColor tint=isEnabled?Islands::accent():ink;
+                if(!copt->editable){
+                    QRect label=copt->rect.adjusted(13,0,-31,0);
+                    if(auto combo=qobject_cast<const QComboBox*>(widget)){
+                        auto mark=combo->currentData(Islands::behaviorGlyphRole);
+                        if(mark.isValid() && label.width()>=actionInset+30){
+                            drawAction(*painter,label,Islands::Glyph(mark.toInt()),isEnabled,copt->state.testFlag(State_Sunken));
+                        }
+                    }
+                    painter->setPen(ink);
+                    painter->drawText(label,Qt::AlignVCenter|Qt::AlignLeft,copt->fontMetrics.elidedText(copt->currentText,Qt::ElideRight,qMax(0,label.width())));
+                }
+                painter->translate(face.right()-14,face.center().y());painter->rotate(90+_pExpandIconRotate);
+                Islands::glyph(*painter,QRectF(-8,-8,16,16),Islands::Glyph::Chevron,tint);
+                painter->restore();return;
+            }
             painter->setPen(ElaThemeColor(_themeMode, BasicBorder));
             painter->setBrush(isEnabled ? copt->state.testFlag(QStyle::State_MouseOver) ? ElaThemeColor(_themeMode, BasicHover) : ElaThemeColor(_themeMode, BasicBase) : ElaThemeColor(_themeMode, BasicDisable));
             QRect comboBoxRect = copt->rect;
@@ -258,7 +314,15 @@ QSize ElaComboBoxStyle::sizeFromContents(ContentsType type, const QStyleOption* 
     case QStyle::CT_ComboBox:
     {
         QSize comboBoxSize = QProxyStyle::sizeFromContents(type, option, size, widget);
-        comboBoxSize.setWidth(comboBoxSize.width() + 26);
+        auto combo=qobject_cast<const QComboBox*>(widget);
+        const bool behavior=Islands::active() && combo && combo->itemData(0,Islands::behaviorGlyphRole).isValid();
+        comboBoxSize.rwidth()+=26;
+        if(behavior){
+            int longest=0;
+            const auto labels=combo->property("islandActionLabels").toStringList();
+            for(const auto &text:labels)longest=qMax(longest,combo->fontMetrics().horizontalAdvance(text));
+            comboBoxSize.setWidth(qMax(comboBoxSize.width(),qMax(194,longest+actionInset+56)));
+        }
         return comboBoxSize;
     }
     default:

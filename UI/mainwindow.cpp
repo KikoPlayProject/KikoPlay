@@ -1,4 +1,6 @@
 #include "mainwindow.h"
+#include "islands.h"
+#include "islandchrome.h"
 #include "Common/eventbus.h"
 #include "Extension/App/appmanager.h"
 #include "globalobjects.h"
@@ -119,7 +121,7 @@ void MainWindow::initUI()
     elaAppBar->setWindowControlFlag(ElaAppBarType::AppButtonHint);
     elaAppBar->setIcon(QIcon(":/res/images/kikoplay.svg"));
 
-    QWidget *pageBtnContainer = new QWidget(this);
+    QWidget *pageBtnContainer = new Islands::Panel(Islands::Plate::Strip,this);
     QFont normalFont(GlobalObjects::normalFont);
     normalFont.setPointSizeF(GlobalObjects::fontSize(12));
     QStringList pageButtonTexts = {
@@ -133,7 +135,8 @@ void MainWindow::initUI()
     QButtonGroup *btnGroup = new QButtonGroup(this);
     for (int i = 0; i < pageButtonTexts.size(); ++i)
     {
-        *infoBtnPtrs[i] = new QToolButton(pageBtnContainer);
+        constexpr Islands::Glyph marks[] = { Islands::Glyph::Play, Islands::Glyph::Shelf, Islands::Glyph::Download };
+        *infoBtnPtrs[i] = new Islands::PageKey(marks[i],pageBtnContainer);
         QToolButton *tb = *infoBtnPtrs[i];
         tb->setFont(normalFont);
         tb->setText(pageButtonTexts[i]);
@@ -208,6 +211,8 @@ void MainWindow::initUI()
         if (!menuButton->menu())
         {
             menuButton->setMenu(new AppMenu(menuButton, this));
+            connect(menuButton->menu(), &QMenu::aboutToShow, menuButton, [menuButton]{menuButton->update();});
+            connect(menuButton->menu(), &QMenu::aboutToHide, menuButton, [menuButton]{menuButton->update();});
         }
         menuButton->showMenu();
     });

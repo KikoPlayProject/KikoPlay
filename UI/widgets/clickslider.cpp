@@ -1,4 +1,5 @@
 #include "clickslider.h"
+#include "UI/islands.h"
 #include <QMouseEvent>
 #include <QStyleOptionSlider>
 #include <QStylePainter>
@@ -150,8 +151,16 @@ void ClickSliderStyle::drawComplexControl(ComplexControl control, const QStyleOp
             }
 
             painter->drawRoundedRect(QRect(_sliderLeft, top, _sliderWidth, h), sliderRect.height() / 8, sliderRect.height() / 8);
-            painter->setBrush(_colorStyle->getSliderColor());
-            painter->drawRoundedRect(QRect(_sliderLeft, top, sliderHandleRect.x(), h), sliderRect.height() / 8, sliderRect.height() / 8);
+            if (Islands::active()) {
+                QLinearGradient g(_sliderLeft,0,_sliderLeft+_sliderWidth,0);
+                g.setColorAt(0,Islands::accent()); g.setColorAt(.66,QColor(192,180,255)); g.setColorAt(1,QColor(255,185,155));
+                painter->setBrush(g);
+                int filled=sliderPositionFromValue(sopt->minimum,sopt->maximum,sopt->sliderPosition,qMax(0,_sliderWidth),false);
+                if (filled>0) painter->drawRoundedRect(QRectF(_sliderLeft,top,filled,h),h*.5,h*.5);
+            } else {
+                painter->setBrush(_colorStyle->getSliderColor());
+                painter->drawRoundedRect(QRect(_sliderLeft, top, sliderHandleRect.x(), h), sliderRect.height() / 8, sliderRect.height() / 8);
+            }
 
             if (!_slider->chapters.empty())
             {

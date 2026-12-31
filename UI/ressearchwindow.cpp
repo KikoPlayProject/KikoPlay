@@ -1,4 +1,7 @@
 #include "ressearchwindow.h"
+#include "islandkeys.h"
+#include <QPointer>
+#include <QTimer>
 #include "Common/threadtask.h"
 #include "Common/network.h"
 #include "Extension/Script/scriptmanager.h"
@@ -33,6 +36,37 @@
 namespace
 {
     QMap<int,QList<ResourceItem> > pageCache;
+    class ResourceView final : public QTreeView {
+        QPointer<QActionGroup> sources;
+        bool queried=false;
+    public:
+        ResourceView(QWidget *parent,QActionGroup *group,SearchListModel *items):QTreeView(parent),sources(group) {
+            connect(items,&QAbstractItemModel::modelReset,this,[this]{queried=true;viewport()->update();});
+        }
+    protected:
+        void paintEvent(QPaintEvent *e) override {
+            QTreeView::paintEvent(e);
+            if(!Islands::active() || !sources || !model() || model()->rowCount()!=0)return;
+            auto proxy=qobject_cast<QSortFilterProxyModel*>(model());
+            if(!proxy || !proxy->sourceModel())return;
+            const bool zh=GlobalObjects::context()->lang.startsWith("zh",Qt::CaseInsensitive);
+            const bool noSource=sources->actions().isEmpty();
+            const bool invalid=!proxy->filterRegularExpression().isValid();
+            QString hint;
+            if(invalid)hint=zh?QStringLiteral("筛选表达式有误"):tr("Invalid filter expression");
+            else if(proxy->sourceModel()->rowCount())hint=zh?QStringLiteral("没有符合筛选条件的结果"):tr("No results match this filter");
+            else if(noSource)hint=zh?QStringLiteral("暂无可用的资源搜索脚本"):tr("No resource search scripts available");
+            else if(queried)hint=zh?QStringLiteral("没有找到资源"):tr("No results found");
+            else hint=zh?QStringLiteral("输入关键词，按回车搜索"):tr("Enter a keyword and press Return");
+            const auto area=viewport()->rect().adjusted(12,4,-12,-4);
+            if(area.height()<fontMetrics().height() || area.width()<32)return;
+            QPainter p(viewport());
+            const QColor ink=invalid?QColor(255,191,163):QColor(196,216,243);
+            const bool mark=area.height()>fontMetrics().height()+54;
+            if(mark)Islands::glyph(p,QRectF(area.center().x()-15,area.center().y()-28,30,30),noSource?Islands::Glyph::Tune:Islands::Glyph::Search,ink);
+            p.setPen(ink);p.drawText(area.translated(0,mark?18:0),Qt::AlignCenter,fontMetrics().elidedText(hint,Qt::ElideRight,area.width()));
+        }
+    };
 }
 ResSearchWindow::ResSearchWindow(QWidget *parent) : QWidget(parent),totalPage(0),currentPage(0),isSearching(false)
 {
@@ -105,7 +139,7 @@ ResSearchWindow::ResSearchWindow(QWidget *parent) : QWidget(parent),totalPage(0)
         refreshScripts();
     });
 
-    QToolButton *optionsButton = new QToolButton;
+    QToolButton *optionsButton = new Islands::ToolKey;
     optionsButton->setCursor(Qt::ArrowCursor);
     optionsButton->setFocusPolicy(Qt::NoFocus);
     optionsButton->setObjectName(QStringLiteral("FilterOptionButton"));
@@ -113,6 +147,7 @@ ResSearchWindow::ResSearchWindow(QWidget *parent) : QWidget(parent),totalPage(0)
     optionsButton->setFont(*GlobalObjects::iconfont);
     optionsButton->setText(QChar(0xea8a));
     optionsButton->setMenu(scriptMenu);
+    optionsButton->setAccessibleName(tr("Search source"));
     optionsButton->setPopupMode(QToolButton::InstantPopup);
     QWidgetAction *optionsAction = new QWidgetAction(this);
     optionsAction->setDefaultWidget(optionsButton);
@@ -134,11 +169,9 @@ ResSearchWindow::ResSearchWindow(QWidget *parent) : QWidget(parent),totalPage(0)
     filterEdit->setTextMargins(textMargins);
     filterEdit->setMinimumHeight(30);
 
-    QObject::connect(filterEdit,&QLineEdit::textChanged, searchProxyModel, [=](const QString &text){
-        searchProxyModel->setFilterRegularExpression(text);
-    });
 
-    pageTurningContainer = new QWidget(this);
+
+    pageTurningContainer = new Islands::Panel(Islands::Plate::Strip,this);
     QGraphicsOpacityEffect *pageOpacity = new QGraphicsOpacityEffect(pageTurningContainer);
     pageOpacity->setOpacity(0.6);
     pageTurningContainer->setGraphicsEffect(pageOpacity);
@@ -155,6 +188,8 @@ ResSearchWindow::ResSearchWindow(QWidget *parent) : QWidget(parent),totalPage(0)
 
     nextPage = new FontIconButton(QChar(0xe623), "", 14, 10, 2, this);
     nextPage->setObjectName(QStringLiteral("PageTurningToolButton"));
+    prevPage->setAccessibleName(tr("Previous page"));
+    nextPage->setAccessibleName(tr("Next page"));
     nextPage->setContentsMargins(2, 2, 2, 2);
     QObject::connect(nextPage, &QPushButton::clicked, this, [this](){
         if (currentPage == totalPage) return;
@@ -180,10 +215,17 @@ ResSearchWindow::ResSearchWindow(QWidget *parent) : QWidget(parent),totalPage(0)
     pageEdit->addAction(pageTipAction, QLineEdit::TrailingPosition);
 
 
-    searchListView = new QTreeView(this);
+    searchListView = new ResourceView(this,scriptCheckGroup,searchListModel);
+    connect(GlobalObjects::scriptManager,&ScriptManager::scriptChanged,searchListView,[this](ScriptType type){
+        if(type==ScriptType::RESOURCE)searchListView->viewport()->update();
+    });
     new FloatScrollBar(searchListView->verticalScrollBar(), searchListView);
     new FloatScrollBar(searchListView->horizontalScrollBar(), searchListView);
     searchListView->setModel(searchProxyModel);
+    connect(filterEdit,&QLineEdit::textChanged,searchListView,[this](const QString &text){
+        searchProxyModel->setFilterRegularExpression(text);
+        if(Islands::active() && !searchProxyModel->rowCount())searchListView->viewport()->update();
+    });
     searchListView->setSelectionMode(QAbstractItemView::SelectionMode::ExtendedSelection);
     searchListView->setItemDelegate(new KTreeviewItemDelegate(searchListView));
     searchListView->setRootIsDecorated(false);
@@ -258,6 +300,7 @@ ResSearchWindow::ResSearchWindow(QWidget *parent) : QWidget(parent),totalPage(0)
     searchWindowGLayout->addWidget(searchListView, 2, 0, 1, 3);
     searchWindowGLayout->setRowStretch(2,1);
     searchWindowGLayout->setColumnStretch(1,1);
+    layoutPager();
 }
 
 void ResSearchWindow::search(const QString &keyword, bool setSearchEdit)
@@ -313,10 +356,8 @@ void ResSearchWindow::search(const QString &keyword, bool setSearchEdit)
     {
         Notifier::getNotifier()->showMessage(Notifier::DOWNLOAD_NOTIFY, state.info, NM_ERROR | NM_HIDE);
     }
-    pageTurningContainer->resize(pageTurningContainer->layout()->sizeHint());
-    pageTurningContainer->raise();
-    pageTurningContainer->move((width()-pageTurningContainer->width())/2, (height() - pageTurningContainer->height()-40));
     pageTurningContainer->setVisible(totalPage > 1);
+    layoutPager();
     isSearching = false;
     setEnable(true);
 }
@@ -380,10 +421,8 @@ void ResSearchWindow::pageTurning(int page)
     {
         Notifier::getNotifier()->showMessage(Notifier::DOWNLOAD_NOTIFY, state.info, NM_ERROR | NM_HIDE);
     }
-    pageTurningContainer->resize(pageTurningContainer->layout()->sizeHint());
-    pageTurningContainer->raise();
-    pageTurningContainer->move((width()-pageTurningContainer->width())/2, (height() - pageTurningContainer->height()-40));
     pageTurningContainer->setVisible(totalPage > 1);
+    layoutPager();
     setEnable(true);
 }
 
@@ -408,6 +447,20 @@ void ResSearchWindow::resizeEvent(QResizeEvent *)
             gLayout->addWidget(scriptOptionPanel, 1, 0, 1, 3);
         }
     }
+    layoutPager();
+}
+
+void ResSearchWindow::layoutPager()
+{
+    auto grid = static_cast<QGridLayout *>(layout());
+    if (!grid || !pageTurningContainer) return;
+    const bool docked = grid->indexOf(pageTurningContainer) >= 0;
+    pageTurningContainer->graphicsEffect()->setEnabled(!Islands::active() && !pageTurningContainer->underMouse());
+    if (Islands::active()) {
+        if (!docked) grid->addWidget(pageTurningContainer, 3, 0, 1, 3, Qt::AlignCenter);
+        return;
+    }
+    if (docked) grid->removeWidget(pageTurningContainer);
     pageTurningContainer->resize(pageTurningContainer->layout()->sizeHint());
     pageTurningContainer->raise();
     pageTurningContainer->move((width()-pageTurningContainer->width())/2, (height() - pageTurningContainer->height()-40));
@@ -417,11 +470,13 @@ bool ResSearchWindow::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == pageTurningContainer)
     {
-        if (event->type() == QEvent::Enter)
+        if (event->type() == QEvent::StyleChange) {
+            QTimer::singleShot(0, this, &ResSearchWindow::layoutPager);
+        } else if (!Islands::active() && event->type() == QEvent::Enter)
         {
             static_cast<QGraphicsOpacityEffect *>(pageTurningContainer->graphicsEffect())->setEnabled(false);
         }
-        else if (event->type() == QEvent::Leave)
+        else if (!Islands::active() && event->type() == QEvent::Leave)
         {
             static_cast<QGraphicsOpacityEffect *>(pageTurningContainer->graphicsEffect())->setEnabled(true);
         }

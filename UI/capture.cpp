@@ -1,4 +1,7 @@
 #include "capture.h"
+#include "UI/islands.h"
+#include <QScreen>
+#include <QEvent>
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QPushButton>
@@ -15,15 +18,12 @@ Capture::Capture(QImage &captureImage, QWidget *parent, const PlayListItem *item
     setResizeable(false);
     imgLabel=new QLabel(this);
     imgLabel->setScaledContents(true);
-    aspectRatio = double(captureImage.width())/captureImage.height();
-    double w = 500;
-    double h=w/aspectRatio;
+    aspectRatio = captureImage.isNull() ? 16.0/9 : double(captureImage.width())/captureImage.height();
     imgLabel->setPixmap(QPixmap::fromImage(captureImage));
-    imgLabel->setGeometry(2,2,w,h);
     imgLabel->lower();
-
-    buttonContainer=new QWidget(this);
-    buttonContainer->setGeometry(0,h+2,w,50*logicalDpiY()/96);
+    buttonContainer=new Islands::Panel(Islands::Plate::Strip, this);
+    if (!captureImage.isNull()) buttonContainer->setProperty("islandTemp",Islands::warmth(captureImage));
+    buttonContainer->setEnabled(!captureImage.isNull());
     QPushButton *copyToClipboard = new KPushButton(tr("Copy to Clipboard"), buttonContainer);
     QObject::connect(copyToClipboard, &QPushButton::clicked, this, [&captureImage,this](){
        QApplication::clipboard()->setImage(captureImage);
@@ -54,17 +54,55 @@ Capture::Capture(QImage &captureImage, QWidget *parent, const PlayListItem *item
     btnHLayout->addWidget(addToLibrary);
     btnHLayout->addStretch(1);
     btnHLayout->addWidget(saveToFile);
-    hExtend = buttonContainer->layout()->sizeHint().height() + 8;
-    resize(w+4,h+hExtend);
+    fitPreview();
 }
 
 void Capture::resizeEvent(QResizeEvent* event)
 {
-    double w = size().width();
-    double h = w / aspectRatio;
-    imgLabel->setGeometry(2, 2, w, h);
-    imgLabel->lower();
-    hExtend = buttonContainer->layout()->sizeHint().height() + 8;
-    buttonContainer->setGeometry(0, h + (size().height() - h - hExtend) / 2, w, hExtend);
+    layoutPreview();
     CFramelessDialog::resizeEvent(event);
+}
+
+void Capture::showEvent(QShowEvent *event)
+{
+    CFramelessDialog::showEvent(event);
+    QTimer::singleShot(0,this,&Capture::fitPreview);
+}
+
+void Capture::changeEvent(QEvent *event)
+{
+    CFramelessDialog::changeEvent(event);
+    if (buttonContainer && buttonContainer->layout() && (event->type()==QEvent::StyleChange || event->type()==QEvent::FontChange))
+        QTimer::singleShot(0,this,&Capture::fitPreview);
+}
+
+void Capture::fitPreview()
+{
+    const auto hint=buttonContainer->layout()->sizeHint();
+    hExtend=hint.height()+8;
+    const int extra=Islands::active() ? contentsMargins().top()+contentsMargins().bottom()+6 : 0;
+    const int width=qMax(504,hint.width()+12);
+    const QRect area=screen()->availableGeometry();
+    const int border=qMax(0,frameGeometry().height()-height());
+    const int limit=qMax(hExtend+extra+1,area.height()-32-border);
+    resize(width,int(qMin(double(limit),(width-4)/aspectRatio+hExtend+extra)));
+    layoutPreview();
+    if (isVisible()) {
+        const QRect frame=frameGeometry();
+        const QPoint pos(qBound(area.left(),frame.left(),qMax(area.left(),area.right()-frame.width()+1)),
+                         qBound(area.top(),frame.top(),qMax(area.top(),area.bottom()-frame.height()+1)));
+        if (pos!=frame.topLeft()) move(pos);
+    }
+}
+
+void Capture::layoutPreview()
+{
+    const bool glass=Islands::active();
+    const int top=glass ? contentsMargins().top() : 2;
+    const int barTop=height()-hExtend-(glass ? contentsMargins().bottom() : 0);
+    const int maxH=qMax(1,barTop-top-(glass ? 6 : 0));
+    const int w=qMax(1,qRound(qMin(double(width()-4),maxH*aspectRatio)));
+    const int h=qRound(qBound(1.0,w/aspectRatio,double(maxH)));
+    imgLabel->setGeometry((width()-w)/2,top+(maxH-h)/2,w,h);
+    buttonContainer->setGeometry(0,barTop,width(),hExtend);
 }

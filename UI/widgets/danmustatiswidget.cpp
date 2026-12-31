@@ -1,4 +1,5 @@
 #include "danmustatiswidget.h"
+#include "UI/islands.h"
 #include <QPainter>
 #include <QStyleOption>
 #include "globalobjects.h"
@@ -15,14 +16,15 @@ void DanmuStatisWidget::refreshStatis()
 {
     int pxW = width();
     int pxH = height();
-    double pxR = devicePixelRatio();
-    QPixmap statImg(pxW * pxR, pxH * pxR);
+    double pxR = devicePixelRatioF();
+    if(pxW<=0 || pxH<=0) {statPixmap=QPixmap();return;}
+    QPixmap statImg(qRound(pxW * pxR), qRound(pxH * pxR));
     statImg.setDevicePixelRatio(pxR);
     statImg.fill(bgColor);
     QPainter painter(&statImg);
     painter.setRenderHints(QPainter::Antialiasing, true);
     painter.setRenderHints(QPainter::SmoothPixmapTransform, true);
-    auto bRect = statImg.rect();
+    auto bRect = rect();
     if (curDuration==0)
     {
         statPixmap = statImg;
@@ -51,9 +53,11 @@ void DanmuStatisWidget::refreshStatis()
 
     QPainterPath path;
 
+    const bool islands=Islands::active();
+    const int head=islands?qMin(height()-1,fontMetrics().height()+6):0;
     float h = height();
-    float hr = h / binMax;
-    float w = pxW - 8 * pxR;
+    float hr = (h-head) / qMax(1, qMax(binMax,bins.back().second));
+    float w = qMax(0,pxW - 8);
     if (refSlider && refSlider->sliderWidth() > 0) w = refSlider->sliderWidth();
     int left = refSlider? refSlider->sliderLeft() : 0;
     QPointF last(left, h);
@@ -98,8 +102,16 @@ void DanmuStatisWidget::refreshStatis()
     painter.setPen(Qt::NoPen);
     painter.setBrush(barColor);
 
-    painter.drawPath(path);
-    painter.setPen(penColor);
+    if(islands){
+        QLinearGradient fill(0,head,0,h);
+        fill.setColorAt(0,QColor(151,219,255,166));fill.setColorAt(1,QColor(171,156,255,52));
+        painter.save();QPainterPath clip;clip.addRoundedRect(QRectF(rect()),14,14);painter.setClipPath(clip);
+        painter.setBrush(fill);painter.drawPath(path);
+        painter.setBrush(Qt::NoBrush);painter.setPen(QPen(Islands::accent(),1./pxR));painter.drawPath(path);painter.restore();
+        painter.setFont(font());
+        bRect.adjust(11,3,-11,0);
+    }else painter.drawPath(path);
+    painter.setPen(islands?QColor(228,243,255):penColor);
     painter.drawText(bRect,Qt::AlignLeft|Qt::AlignTop,QObject::tr("Total:%1 Max:%2 Block:%3 Merge:%4")
                                                               .arg(QString::number(stat.totalCount),
                                                                    QString::number(stat.maxCountOfMinute),
@@ -129,7 +141,11 @@ void DanmuStatisWidget::paintEvent(QPaintEvent *)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.fillRect(rect(), QColor(0,0,0,0));
-    painter.drawPixmap(rect(), statPixmap);
+    if (statPixmap.devicePixelRatioF()!=devicePixelRatioF()) refreshStatis();
+    if (Islands::active()) {
+        Islands::glass(painter,QRectF(rect()),Islands::Plate::Strip);
+        painter.drawPixmap(0,0,statPixmap);
+    } else painter.drawPixmap(rect(), statPixmap);
     QStyleOption styleOpt;
     styleOpt.initFrom(this);
     style()->drawPrimitive(QStyle::PE_Widget, &styleOpt, &painter, this);

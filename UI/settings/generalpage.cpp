@@ -13,6 +13,7 @@
 #include <QComboBox>
 #include "../mainwindow.h"
 #include "../stylemanager.h"
+#include "../islands.h"
 #include "UI/ela/ElaComboBox.h"
 #include "UI/ela/ElaToggleSwitch.h"
 #include "UI/ela/ElaMenu.h"
@@ -50,7 +51,9 @@ GeneralPage::GeneralPage(QWidget *parent) : SettingPage(parent)
         }
         ++curIndex;
     }
+    if (defalutIndex<0 && GlobalObjects::context()->lang.startsWith("zh",Qt::CaseInsensitive)) defalutIndex=1;
     langCombo->setCurrentIndex(defalutIndex);
+    langCombo->setMinimumWidth(langCombo->fontMetrics().horizontalAdvance(QStringLiteral("Chinese Simplified"))+54);
     generalArea->addItem(tr("Language(Restart required)"), langCombo);
 
     ElaComboBox *hideToTrayCombo = new ElaComboBox(this);
@@ -72,6 +75,9 @@ GeneralPage::GeneralPage(QWidget *parent) : SettingPage(parent)
 
     ElaComboBox *fontSizeCombo = new ElaComboBox(this);
     fontSizeCombo->addItems({tr("Small (90%)"), tr("Standard (100%)"), tr("Large (115%)"), tr("Extra Large (130%)")});
+    int levelWidth=0;
+    for (int i=0;i<fontSizeCombo->count();++i) levelWidth=qMax(levelWidth,fontSizeCombo->fontMetrics().horizontalAdvance(fontSizeCombo->itemText(i)));
+    fontSizeCombo->setMinimumWidth(levelWidth+54);
     bool validFontLevel = false;
     const int fontLevel = GlobalObjects::appSetting->value("UI/FontSizeLevel", 1).toInt(&validFontLevel);
     fontSizeCombo->setCurrentIndex(validFontLevel && fontLevel >= 0 && fontLevel < fontSizeCombo->count() ? fontLevel : 1);
@@ -83,6 +89,18 @@ GeneralPage::GeneralPage(QWidget *parent) : SettingPage(parent)
 
 
     SettingItemArea *appearanceArea = new SettingItemArea(tr("Appearance"), this);
+    auto skin = new ElaComboBox(this);
+    skin->setObjectName(QStringLiteral("DesktopSkinChoice"));
+    const bool chinese = GlobalObjects::context()->lang.startsWith("zh", Qt::CaseInsensitive);
+    const QString caption = chinese ? QStringLiteral("客户端皮肤") : tr("Desktop skin");
+    skin->setAccessibleName(caption);
+    skin->addItem(chinese ? QStringLiteral("经典") : tr("Classic"));
+    skin->addItem(chinese ? QStringLiteral("浮岛玻璃") : tr("Glass Islands"));
+    skin->setCurrentIndex(Islands::active() ? 1 : 0);
+    appearanceArea->addItem(caption, skin);
+    connect(skin, QOverload<int>::of(&QComboBox::currentIndexChanged), skin, [](int i){
+        if(i>=0) Islands::choose(i==1);
+    });
     BgImageSelector *bgSelector = new BgImageSelector(this);
     appearanceArea->addItem(tr("Background Image"), bgSelector);
 
