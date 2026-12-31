@@ -1,0 +1,603 @@
+[hidden] {
+    display: none !important;
+}
+#stage {
+    inset: 0;
+    height: 100%;
+    --image: linear-gradient(123deg, #40529b, #7867a7 55%, #e99686);
+}
+#app {
+    position: relative;
+    --safe: max(env(safe-area-inset-left), env(safe-area-inset-right));
+    padding-inline: var(--safe);
+}
+#stage:not(.max) {
+    inset: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+    height: auto;
+}
+#stage.max:not(.panels) #app {
+    padding: 0;
+}
+#stage.max:not(.panels) .movie {
+    width: 100%;
+    height: 100%;
+    background: black;
+}
+#stage.max:not(.panels) .controls {
+    bottom: max(3cqh, env(safe-area-inset-bottom), 12px);
+    max-width: calc(100% - 2 * var(--safe));
+}
+#stage.max:not(.panels) .rail {
+    right: max(2cqw, var(--safe));
+}
+#stage.max:not(.panels) header {
+    padding-inline: max(3.4cqw, var(--safe));
+    padding-top: env(safe-area-inset-top);
+}
+#stage.max:not(.panels) .portrait .rail {
+    right: 50%;
+}
+#stage:not(.max).idle :is(.player header, .controls, .rail, .solo, .dock, .headline) {
+    opacity: 0;
+    pointer-events: none;
+}
+#stage.max.idle .rail,
+#stage.max.idle .controls,
+#stage.max.idle header {
+    pointer-events: none;
+}
+#stage.idle .movie {
+    cursor: none;
+}
+#stage .movie:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+#stage .movie:focus:not(:focus-visible) {
+    outline: none;
+}
+#surface {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    container-type: inline-size;
+    overflow: hidden;
+}
+video {
+    display: block;
+    object-fit: contain;
+    width: 100%;
+    height: 100%;
+}
+#bullets {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    white-space: pre;
+    paint-order: stroke fill;
+}
+#bullets span {
+    position: absolute;
+    display: block;
+    line-height: inherit;
+}
+.libassjs-canvas-parent {
+    z-index: 2;
+}
+#caption,
+#failure {
+    position: absolute;
+    z-index: 3;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: max-content;
+    max-width: 96%;
+    text-align: center;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    paint-order: stroke fill;
+    text-shadow:
+        0 1px 3px #000,
+        0 0 2px #000;
+}
+#failure:not(:empty) {
+    top: 50%;
+    background: #191a34e0;
+    border-radius: 14px;
+    padding: 1em;
+}
+#stage.max:not(.panels):not(.idle) #caption {
+    top: min(var(--pos, 88%), 74%) !important;
+}
+#stage .boost {
+    z-index: 4;
+    right: max(3%, env(safe-area-inset-right));
+    top: max(4%, env(safe-area-inset-top));
+    font-variant-numeric: tabular-nums;
+}
+#stage.holding .boost {
+    background: #080d22dc;
+}
+.headline,
+.tile span,
+.tile small,
+.leaf span,
+.copy h1,
+.episode,
+.frame span,
+.leaf small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+.headline {
+    max-width: 46cqw;
+    text-align: center;
+    display: block !important;
+}
+.portrait .headline {
+    max-width: 96%;
+    text-align: left;
+}
+.wide .headline {
+    max-width: 50cqw;
+}
+header {
+    grid-template-columns: 1fr minmax(0, auto) 1fr;
+}
+.home header {
+    grid-template-columns: 1fr auto 1fr;
+}
+.copy {
+    width: min(100%, 80cqw);
+}
+.copy h1,
+.episode {
+    text-shadow: 0 1px 7px #080d3099;
+}
+.tile,
+.tile i,
+.frame {
+    min-width: 0;
+    overflow: hidden;
+}
+.tile small {
+    display: block;
+    opacity: 0.75;
+    padding: 0.1em;
+}
+.tile img,
+.frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.frame img {
+    position: absolute;
+    inset: 0;
+}
+.frame span {
+    position: relative;
+    width: 100%;
+    background: linear-gradient(transparent, #05072eaa);
+    text-align: left;
+}
+.frame em {
+    font-style: normal;
+}
+.dock {
+    position: relative;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    max-width: 100%;
+    flex-shrink: 0;
+}
+.dock .frame {
+    flex: 0 0 calc((100% - 3cqw) / 6.14);
+    min-width: 72px;
+}
+.dock .frame.chosen {
+    flex-basis: calc((100% - 3cqw) / 5.39);
+}
+.portrait .dock {
+    overflow: visible;
+}
+.portrait .dock .frame {
+    min-width: 0;
+}
+.portrait .cinema {
+    height: auto;
+}
+.portrait .controls .timeline {
+    order: -1;
+}
+.portrait .pile [data-do='config'] {
+    order: 3;
+}
+.portrait .pile [data-do='full'] {
+    order: 4;
+}
+.connection {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    margin-bottom: 1em;
+}
+.connection:has([hidden]) {
+    display: none;
+}
+.connection button,
+.shelf h2 button {
+    min-width: 44px;
+    min-height: 44px;
+}
+.online.error i {
+    background: #ffaf74;
+    box-shadow: 0 0 10px #f76545;
+}
+.tree details {
+    padding-left: 1em;
+    border-left: 1px solid #fff2;
+}
+.tree summary,
+.inspector summary {
+    cursor: pointer;
+    min-height: 44px;
+    line-height: 44px;
+    overflow-wrap: anywhere;
+}
+.leaf {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+    min-height: 44px;
+    text-align: left;
+    border-radius: 12px;
+    padding: 0 0.8em;
+    gap: 1em;
+}
+.leaf small {
+    margin-left: auto;
+    opacity: 0.78;
+    max-width: 40%;
+}
+[data-marker]:before {
+    content: '';
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-right: 6px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--mark);
+}
+[data-marker='0'] {
+    --mark: #e74c3c;
+}
+[data-marker='1'] {
+    --mark: #3498db;
+}
+[data-marker='2'] {
+    --mark: #2ecc71;
+}
+[data-marker='3'] {
+    --mark: #e67e22;
+}
+[data-marker='4'] {
+    --mark: #e91e8f;
+}
+[data-marker='5'] {
+    --mark: #f1c40f;
+}
+.inspector section,
+.inspector fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+    flex: none;
+}
+.inspector .goto,
+.inspector small {
+    display: flex;
+    width: 100%;
+    overflow-wrap: anywhere;
+}
+.inspector .sync {
+    flex-shrink: 0;
+}
+.inspector [disabled] {
+    opacity: 0.5;
+}
+.inspector input[type='number'] {
+    border: 0;
+    min-width: 0;
+    width: 5em;
+    text-align: center;
+    background: transparent;
+}
+.inspector input[type='checkbox'] {
+    appearance: none;
+    margin: 0;
+    background: #ffffff30;
+    border-radius: 20px;
+    width: 40px;
+    height: 23px;
+    cursor: pointer;
+    padding: 3px;
+}
+.inspector input[type='checkbox']:checked {
+    background: linear-gradient(105deg, #10baa3, #4cdfbc);
+}
+.inspector input[type='checkbox']:before {
+    content: '';
+    display: block;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #f9f6ff;
+    box-shadow: 0 2px 4px #1116;
+}
+.inspector input[type='checkbox']:checked:before {
+    transform: translateX(17px);
+}
+.inspector .field:has(input[type='checkbox']) {
+    cursor: pointer;
+}
+#entries button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    width: 100%;
+    justify-content: start;
+    border-left: 3px solid;
+    border-radius: 4px;
+    margin-bottom: 4px;
+}
+#stage.bright:not(.max) .light {
+    background: linear-gradient(130deg, #faedffd6, #d4eeffb0);
+}
+.bright:not(.max) :is(.shelf, .home header, .player header, .controls, .rail, .solo) {
+    color: #191a41;
+}
+.bright:not(.max) :is(.inspector, .hero, .dock, .movie) {
+    color: #faf8ff;
+}
+.bright:not(.max) .inspector {
+    background-color: #302c52db;
+}
+#stage .inspector {
+    --fill: var(--accent);
+}
+#stage .shelf h2:before {
+    background: linear-gradient(#61eafb, var(--accent));
+}
+#stage .controls.compact {
+    position: relative;
+}
+#stage.max:not(.panels) .controls {
+    position: absolute;
+}
+@container (max-width:560px) {
+    .copy {
+        width: 100%;
+    }
+    .hero h1 {
+        font-size: clamp(27px, 9.8cqw, 40px);
+    }
+    .actions .action {
+        padding: 0 0.9em;
+    }
+    .home header {
+        grid-template-columns: 1fr auto auto;
+    }
+    .tabs button {
+        min-width: 44px;
+    }
+    .tree details {
+        padding-left: 8px;
+    }
+    .home .online button {
+        min-width: 40px;
+        min-height: 40px;
+    }
+}
+@container (max-width:970px) and (orientation:landscape) {
+    .viewer .pod button {
+        padding: 0 0.34em;
+    }
+    .wide .viewer .controls.compact .pod button {
+        padding: 0 0.18em;
+    }
+    .wide .viewer .timeline {
+        gap: 0.45em;
+    }
+    .wide .viewer .inspector .field {
+        min-height: 36px;
+    }
+    .wide .viewer .inspector button {
+        min-height: 34px;
+    }
+}
+@container (max-width:730px) and (orientation:landscape) {
+    .wide .viewer .controls.compact .timeline #end {
+        display: none;
+    }
+    .wide .viewer .controls.compact .timeline {
+        padding: 0 4px;
+    }
+    .wide .viewer .rail button {
+        height: min(10cqh, 40px);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .frame,
+    .movie {
+        transition: none;
+    }
+}
+/* Keep the approved island footprint; borrow space from the flexible seek rail. */
+#stage :is(.wide, .desk) .controls .pod button {
+    min-width: 34px;
+}
+#stage .wide .controls.compact .pod button {
+    min-width: 32px;
+}
+#stage .portrait .player .controls .pod button {
+    min-width: 30px;
+}
+#stage .inspector .field:has(input[type='checkbox']) {
+    min-height: 40px;
+}
+#stage .inspector :is(select, button) {
+    min-height: 34px;
+}
+#stage .inspector select {
+    min-width: 0;
+    max-width: 65%;
+}
+#stage .inspector .seg {
+    min-width: 0;
+    flex-shrink: 1;
+}
+#stage .inspector .seg input {
+    flex-shrink: 1;
+}
+
+#bullets .sample {
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #fff;
+}
+#stage .inspector [data-do='sample'] {
+    justify-content: center;
+    margin: 0 0 0.45em;
+    color: #b8f7ef;
+}
+.portrait.withPanel .inspector:has([data-section='dm']:not([hidden])) {
+    max-height: clamp(145px, calc(95cqh - 56cqw - 13em), 51cqh);
+    overscroll-behavior: contain;
+}
+#stage .inspector h3 [data-do='swapDM'] {
+    width: auto;
+    height: auto;
+    margin-left: auto;
+    padding: 0 0.5em;
+    border-radius: 10px;
+    font-size: 0.76em;
+    color: #c6f9ef;
+    background: #77ffe512;
+}
+#stage .inspector h3 {
+    gap: 0.32em;
+}
+#syncTools {
+    flex: none;
+}
+#syncTools button {
+    width: 100%;
+}
+.dmsearch,
+#dmrules {
+    display: flex;
+    align-items: center;
+    gap: 0.55em;
+    width: 100%;
+    color: #f8f6ff;
+    background: #15132b60;
+    box-shadow: inset 0 1px 4px #1113;
+    border: 1px solid #fff3;
+    border-radius: 12px;
+    padding: 0.65em 0.75em;
+}
+.dmsearch svg {
+    width: 1.2em;
+    flex: none;
+}
+.dmsearch input {
+    color: inherit;
+    font: inherit;
+    min-width: 0;
+    width: 100%;
+    border: 0;
+    background: none;
+    outline: none !important;
+    padding: 0;
+}
+.dmsearch:focus-within,
+#dmrules:focus-visible {
+    outline: 2px solid #96e7ff;
+    outline-offset: 1px;
+}
+.dmsearch input::placeholder,
+#dmrules::placeholder {
+    color: #ddd9ed;
+}
+#dmrules {
+    display: block;
+    resize: vertical;
+    font: inherit;
+}
+.rules summary {
+    color: #c6f9ef;
+}
+.rulebar {
+    display: flex;
+    gap: 0.8em;
+    justify-content: flex-end;
+    align-items: center;
+    margin-top: 0.5em;
+}
+.inspector .rulebar button {
+    margin: 0;
+    min-width: 4em;
+}
+#stage :is(#dmhint, #dmcount, #dmtip) {
+    margin: 0.15em 0 0.5em;
+    opacity: 0.9;
+}
+#stage #dmhint.problem {
+    color: #ffcf9f;
+}
+#entries button {
+    height: auto;
+    min-height: 40px;
+    padding: 0.45em 0.55em;
+    line-height: 1.45;
+    background: #ffffff08;
+}
+#entries button.filtered {
+    color: #d7cbe1;
+}
+#entries button:hover {
+    background: #fff2;
+}
+#more {
+    width: 100%;
+}
+#stage .portrait .pile {
+    flex: 2;
+}
+#stage .portrait .controls .pod {
+    padding-inline: 0.22em;
+}
+#stage .portrait.withPanel .inspector:has([data-section='entries']:not([hidden])) {
+    max-height: 55cqh;
+    overscroll-behavior: contain;
+}
+
+#sampleSlot {
+    height: 3.5em;
+    display: flex;
+    align-items: center;
+}
+#sampleSlot #sampleInfo {
+    margin: 0;
+    justify-content: center;
+}
